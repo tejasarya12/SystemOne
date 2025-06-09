@@ -1,4 +1,4 @@
-# 🎨 Turify Diagram
+# 🎨 Turify Diagrams
 
 **Transform your ideas into beautiful diagrams with the power of AI** ✨
 

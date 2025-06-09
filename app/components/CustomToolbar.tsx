@@ -658,7 +658,7 @@ const CustomToolbar: React.FC<CustomToolbarProps> = ({
           <div className="!w-8 !h-8 !bg-gradient-to-br !from-primary-600 !to-primary-700 !rounded-lg !flex !items-center !justify-center">
             <Zap size={16} className="!text-white" />
           </div>
-          <span className="!font-medium !text-gray-900 !text-sm !hidden sm:!block">Turify Diagram</span>
+          <span className="!font-medium !text-gray-900 !text-sm !hidden sm:!block">Turify Diagrams</span>
         </div>
       </div>
 

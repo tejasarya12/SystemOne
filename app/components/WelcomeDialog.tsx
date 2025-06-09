@@ -159,7 +159,7 @@ export const WelcomeDialog: React.FC<WelcomeDialogProps> = ({
     <Dialog
       isOpen={isOpen}
       onClose={onClose}
-      title="Welcome to Turify Diagram"
+      title="Welcome to Turify Diagrams"
       className="max-w-2xl"
     >
       <div className="p-6">

@@ -76,7 +76,7 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({
     <Dialog
       isOpen={isOpen}
       onClose={onClose}
-      title="Turify Diagram Settings"
+      title="Turify Diagrams Settings"
     >
       <style jsx>{`
         input[type="range"] {
