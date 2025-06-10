@@ -39,7 +39,9 @@ import {
   Upload,
   FileText,
   Plus,
-  RefreshCw
+  RefreshCw,
+  Github,
+  MessageCircle
 } from 'lucide-react';
 
 interface ChatMessage {
@@ -659,6 +661,30 @@ const CustomToolbar: React.FC<CustomToolbarProps> = ({
             <Zap size={16} className="!text-white" />
           </div>
           <span className="!font-medium !text-gray-900 !text-sm !hidden sm:!block">Turify Diagrams</span>
+        </div>
+      </div>
+
+      {/* Professional Social Links */}
+      <div className="!fixed !top-4 !right-4 !z-[999]">
+        <div className="!flex !items-center !gap-2">
+          <a 
+            href="https://discord.gg/wbXhARAPvK" 
+            target="_blank"
+            rel="noopener noreferrer"
+            className="group !inline-flex !items-center !gap-2 !px-4 !py-2 !bg-gradient-to-r !from-blue-600 !to-purple-600 !text-white !rounded-xl !font-medium hover:!from-blue-500 hover:!to-purple-500 !transition-all !transform hover:!scale-105 !shadow-lg hover:!shadow-blue-500/25 !text-sm"
+          >
+            <MessageCircle size={16} className="group-hover:!rotate-12 !transition-transform" />
+            <span className="!hidden sm:!inline">Join Community</span>
+          </a>
+          <a 
+            href="https://github.com/turify" 
+            target="_blank"
+            rel="noopener noreferrer"
+            className="!inline-flex !items-center !gap-2 !px-4 !py-2 !border-2 !border-gray-300 !text-gray-700 !rounded-xl !font-medium hover:!bg-gray-50 !transition-all !backdrop-blur-sm !text-sm"
+          >
+            <Github size={16} />
+            <span className="!hidden sm:!inline">Open Source</span>
+          </a>
         </div>
       </div>
 
