@@ -666,26 +666,26 @@ const CustomToolbar: React.FC<CustomToolbarProps> = ({
 
       {/* Professional Social Links */}
       <div className="!fixed !top-4 !right-4 !z-[999]">
-        <div className="!flex !items-center !gap-2">
-          <a 
-            href="https://discord.gg/wbXhARAPvK" 
-            target="_blank"
-            rel="noopener noreferrer"
-            className="group !inline-flex !items-center !gap-2 !px-4 !py-2 !bg-gradient-to-r !from-blue-600 !to-purple-600 !text-white !rounded-xl !font-medium hover:!from-blue-500 hover:!to-purple-500 !transition-all !transform hover:!scale-105 !shadow-lg hover:!shadow-blue-500/25 !text-sm"
-          >
-            <MessageCircle size={16} className="group-hover:!rotate-12 !transition-transform" />
-            <span className="!hidden sm:!inline">Join Community</span>
-          </a>
-          <a 
-            href="https://github.com/turify" 
-            target="_blank"
-            rel="noopener noreferrer"
-            className="!inline-flex !items-center !gap-2 !px-4 !py-2 !border-2 !border-gray-300 !text-gray-700 !rounded-xl !font-medium hover:!bg-gray-50 !transition-all !backdrop-blur-sm !text-sm"
-          >
-            <Github size={16} />
-            <span className="!hidden sm:!inline">Open Source</span>
-          </a>
-        </div>
+      <div className="flex items-center gap-2">
+              <a 
+                href="https://discord.gg/wbXhARAPvK" 
+                className="group inline-flex items-center space-x-2 px-4 py-2 text-muted-foreground hover:text-foreground hover:bg-gray-50/80 rounded-lg font-medium transition-all duration-200 hover:scale-105 hover:shadow-sm"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <MessageCircle className="w-4 h-4 group-hover:rotate-12 transition-transform duration-200" />
+                <span className="text-sm group-hover:translate-x-0.5 transition-transform duration-200">Discord</span>
+              </a>
+              <a 
+                href="https://github.com/turify" 
+                className="group inline-flex items-center space-x-2 px-4 py-2 text-muted-foreground hover:text-foreground hover:bg-gray-50/80 rounded-lg font-medium transition-all duration-200 hover:scale-105 hover:shadow-sm"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <Github className="w-4 h-4 group-hover:scale-110 transition-transform duration-200" />
+                <span className="text-sm group-hover:translate-x-0.5 transition-transform duration-200">GitHub</span>
+              </a>
+            </div>
       </div>
 
       {/* Icons Panel */}
