@@ -527,10 +527,13 @@ const CustomToolbar: React.FC<CustomToolbarProps> = ({
 
   return (
     <>
-      {/* Clean Modern Toolbar */}
-      <div className="!fixed !top-4 !left-1/2 !transform !-translate-x-1/2 !z-[1000]" data-toolbar="main">
-        <div className="!bg-white !border !border-gray-200/60 !rounded-3xl !shadow-sm !backdrop-blur-sm !px-4 !py-3">
-          <div className="!flex !items-center !gap-1">
+      {/* Clean Vertical Right Toolbar - positioned cleanly below Top-Right KernelMonitor */}
+      <div
+        className="!fixed !top-16 !right-4 !z-[1000] !max-h-[calc(100vh-5.5rem)] !overflow-y-auto"
+        data-toolbar="main"
+      >
+        <div className="!bg-white !border !border-gray-200/60 !rounded-2xl !shadow-sm !backdrop-blur-sm !px-1.5 !py-2">
+          <div className="!flex !flex-col !items-center !gap-1">
             
             {/* Lock Button */}
             <div className="!relative group">
@@ -545,12 +548,12 @@ const CustomToolbar: React.FC<CustomToolbarProps> = ({
               >
                 {isLocked ? <Lock size={18} /> : <Unlock size={18} />}
               </button>
-              <div className="!absolute !top-full !left-1/2 !transform !-translate-x-1/2 !mt-2 !bg-gray-800 !text-white !text-xs !px-2 !py-1 !rounded !opacity-0 group-hover:!opacity-100 !transition-opacity !pointer-events-none !whitespace-nowrap">
+              <div className="!absolute !right-full !top-1/2 !transform !-translate-y-1/2 !mr-2 !bg-gray-800 !text-white !text-xs !px-2 !py-1 !rounded !opacity-0 group-hover:!opacity-100 !transition-opacity !pointer-events-none !whitespace-nowrap">
                 {isLocked ? "Unlock" : "Lock"}
               </div>
             </div>
 
-            <div className="!w-px !h-6 !bg-gray-200 !mx-2" />
+            <div className="!h-px !w-6 !bg-gray-200 !my-1" />
 
             {/* Drawing Tools */}
             {tools.map((tool, index) => {
@@ -567,18 +570,18 @@ const CustomToolbar: React.FC<CustomToolbarProps> = ({
                     )}
                   >
                     <IconComponent size={18} />
-                    <span className="!absolute !-bottom-1 !right-0 !text-[10px] !text-gray-400 !font-medium">
+                    <span className="!absolute !-bottom-0.5 !right-0.5 !text-[9px] !text-gray-400 !font-medium">
                       {index + 1}
                     </span>
                   </button>
-                  <div className="!absolute !top-full !left-1/2 !transform !-translate-x-1/2 !mt-2 !bg-gray-800 !text-white !text-xs !px-2 !py-1 !rounded !opacity-0 group-hover:!opacity-100 !transition-opacity !pointer-events-none !whitespace-nowrap">
+                  <div className="!absolute !right-full !top-1/2 !transform !-translate-y-1/2 !mr-2 !bg-gray-800 !text-white !text-xs !px-2 !py-1 !rounded !opacity-0 group-hover:!opacity-100 !transition-opacity !pointer-events-none !whitespace-nowrap">
                     {tool.title}
                   </div>
                 </div>
               );
             })}
 
-            <div className="!w-px !h-6 !bg-gray-200 !mx-2" />
+            <div className="!h-px !w-6 !bg-gray-200 !my-1" />
 
             {/* Zoom to Fit Button */}
             <div className="!relative group">
@@ -588,14 +591,12 @@ const CustomToolbar: React.FC<CustomToolbarProps> = ({
               >
                 <Focus size={18} />
               </button>
-              <div className="!absolute !top-full !left-1/2 !transform !-translate-x-1/2 !mt-2 !bg-gray-800 !text-white !text-xs !px-2 !py-1 !rounded !opacity-0 group-hover:!opacity-100 !transition-opacity !pointer-events-none !whitespace-nowrap">
+              <div className="!absolute !right-full !top-1/2 !transform !-translate-y-1/2 !mr-2 !bg-gray-800 !text-white !text-xs !px-2 !py-1 !rounded !opacity-0 group-hover:!opacity-100 !transition-opacity !pointer-events-none !whitespace-nowrap">
                 Zoom to Fit
               </div>
             </div>
 
-
-
-            <div className="!w-px !h-6 !bg-gray-200 !mx-2" />
+            <div className="!h-px !w-6 !bg-gray-200 !my-1" />
 
             {/* Icons Library */}
             <div className="!relative group">
@@ -610,7 +611,7 @@ const CustomToolbar: React.FC<CustomToolbarProps> = ({
               >
                 <Shapes size={18} />
               </button>
-              <div className="!absolute !top-full !left-1/2 !transform !-translate-x-1/2 !mt-2 !bg-gray-800 !text-white !text-xs !px-2 !py-1 !rounded !opacity-0 group-hover:!opacity-100 !transition-opacity !pointer-events-none !whitespace-nowrap">
+              <div className="!absolute !right-full !top-1/2 !transform !-translate-y-1/2 !mr-2 !bg-gray-800 !text-white !text-xs !px-2 !py-1 !rounded !opacity-0 group-hover:!opacity-100 !transition-opacity !pointer-events-none !whitespace-nowrap">
                 Icons Library
               </div>
             </div>
@@ -628,12 +629,12 @@ const CustomToolbar: React.FC<CustomToolbarProps> = ({
               >
                 <Zap size={18} />
               </button>
-              <div className="!absolute !top-full !left-1/2 !transform !-translate-x-1/2 !mt-2 !bg-gray-800 !text-white !text-xs !px-2 !py-1 !rounded !opacity-0 group-hover:!opacity-100 !transition-opacity !pointer-events-none !whitespace-nowrap">
+              <div className="!absolute !right-full !top-1/2 !transform !-translate-y-1/2 !mr-2 !bg-gray-800 !text-white !text-xs !px-2 !py-1 !rounded !opacity-0 group-hover:!opacity-100 !transition-opacity !pointer-events-none !whitespace-nowrap">
                 AI Assistant
               </div>
             </div>
 
-            <div className="!w-px !h-6 !bg-gray-200 !mx-2" />
+            <div className="!h-px !w-6 !bg-gray-200 !my-1" />
 
             {/* Settings Dropdown */}
             <Dropdown
@@ -642,12 +643,13 @@ const CustomToolbar: React.FC<CustomToolbarProps> = ({
                   <button className="!w-10 !h-10 !rounded-xl !flex !items-center !justify-center !transition-colors !duration-200 !border-0 !outline-none !text-gray-600 hover:!bg-gray-50">
                     <Settings size={18} />
                   </button>
-                  <div className="!absolute !top-full !left-1/2 !transform !-translate-x-1/2 !mt-2 !bg-gray-800 !text-white !text-xs !px-2 !py-1 !rounded !opacity-0 group-hover:!opacity-100 !transition-opacity !pointer-events-none !whitespace-nowrap">
+                  <div className="!absolute !right-full !top-1/2 !transform !-translate-y-1/2 !mr-2 !bg-gray-800 !text-white !text-xs !px-2 !py-1 !rounded !opacity-0 group-hover:!opacity-100 !transition-opacity !pointer-events-none !whitespace-nowrap">
                     Settings & Export
                   </div>
                 </div>
               }
               items={settingsDropdownItems}
+              side="left"
               align="right"
             />
           </div>
@@ -656,37 +658,21 @@ const CustomToolbar: React.FC<CustomToolbarProps> = ({
 
       {/* Clean App Title */}
       <div className="!fixed !top-4 !left-4 !z-[999]">
-        <div className="!flex !items-center !gap-3">
-          <div className="!w-8 !h-8 !bg-gradient-to-br !from-primary-600 !to-primary-700 !rounded-lg !flex !items-center !justify-center">
+        <div className="!flex !items-center !gap-2.5">
+          <div className="!w-8 !h-8 !bg-gradient-to-tr !from-purple-600 !to-indigo-500 !rounded-xl !flex !items-center !justify-center !shadow-md">
             <Zap size={16} className="!text-white" />
           </div>
-          <span className="!font-medium !text-gray-900 !text-sm !hidden sm:!block">Turify Diagrams</span>
+          <div className="!flex !flex-col">
+            <div className="!flex !items-center !gap-1.5">
+              <span className="!font-bold !text-slate-900 !text-sm !tracking-tight">System One Mini OS</span>
+              <span className="!px-1.5 !py-0.2 !rounded-full !bg-purple-100 !text-purple-700 !text-[10px] !font-mono !font-semibold">sys1</span>
+            </div>
+            <span className="!text-[10px] !text-slate-500 !font-mono -mt-0.5">Spatial Agent Canvas</span>
+          </div>
         </div>
       </div>
 
-      {/* Professional Social Links */}
-      <div className="!fixed !top-4 !right-4 !z-[999]">
-      <div className="flex items-center gap-2">
-              <a 
-                href="https://discord.gg/wbXhARAPvK" 
-                className="group inline-flex items-center space-x-2 px-4 py-2 text-muted-foreground hover:text-foreground hover:bg-gray-50/80 rounded-lg font-medium transition-all duration-200 hover:scale-105 hover:shadow-sm"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                <MessageCircle className="w-4 h-4 group-hover:rotate-12 transition-transform duration-200" />
-                <span className="text-sm group-hover:translate-x-0.5 transition-transform duration-200">Discord</span>
-              </a>
-              <a 
-                href="https://github.com/turify" 
-                className="group inline-flex items-center space-x-2 px-4 py-2 text-muted-foreground hover:text-foreground hover:bg-gray-50/80 rounded-lg font-medium transition-all duration-200 hover:scale-105 hover:shadow-sm"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                <Github className="w-4 h-4 group-hover:scale-110 transition-transform duration-200" />
-                <span className="text-sm group-hover:translate-x-0.5 transition-transform duration-200">GitHub</span>
-              </a>
-            </div>
-      </div>
+      {/* Top-Right KernelMonitor occupies top-4 right-4 cleanly without overlap */}
 
       {/* Icons Panel */}
       {activePanel === 'icons' && (

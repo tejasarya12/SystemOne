@@ -1,15 +1,32 @@
 'use client'
 
-import React, { useEffect, useState } from "react";
-import { Excalidraw } from "@excalidraw/excalidraw";
+import React, { useEffect, useState, useRef, useMemo, useCallback } from "react";
+import { Excalidraw, convertToExcalidrawElements } from "@excalidraw/excalidraw";
 import "@excalidraw/excalidraw/index.css";
-import { convertToExcalidrawElements } from "@excalidraw/excalidraw";
 import { graphToExcalidraw } from "../lib/graphToExcalidraw";
+import { parseMermaid } from "../lib/parseMermaid";
 import { DEFAULT_FONT_SIZE } from "../lib/constants";
-import { loadSettingsFromStorage, forceApplySettings, applySettingsToExistingElements } from "../lib/settingsUtils";
+import { loadSettingsFromStorage, forceApplySettings } from "../lib/settingsUtils";
 import type { MermaidData, ActiveTestCaseIndex } from "./types";
 import CustomToolbar from "./CustomToolbar";
 import { ShapeInserter } from "./shapes";
+import { CommandDock } from "./CommandDock";
+import { KernelMonitor } from "./KernelMonitor";
+import { AgentCursor } from "./AgentCursor";
+import { CodeFixOverlay } from "./CodeFixOverlay";
+import { AgentHierarchyOverlay } from "./AgentHierarchyOverlay";
+import { CreateAgentModal } from "./CreateAgentModal";
+import { MCPDrawer } from "./MCPDrawer";
+import { CalendarEventModal } from "./CalendarEventModal";
+import { MeetingLaunchPrompt } from "./MeetingLaunchPrompt";
+import { useSystemOneSocket } from "../hooks/useSystemOneSocket";
+import {
+  createTimelineCardElements,
+  updateCalendarCardInElements,
+  createCCodeCardElements,
+  updateCCodeCardInElements,
+  createNativeShapeElements,
+} from "../lib/spatialElements";
 
 interface ChatMessage {
   role: "user" | "assistant";
@@ -30,6 +47,11 @@ interface ExcalidrawWrapperProps {
   onCloseAIPanel?: () => void;
 }
 
+const DEFAULT_BUGGY_C_CODE = `int main() {
+    char *buf = malloc(100)
+    return 0;
+}`;
+
 const ExcalidrawWrapper = ({
   mermaidDefinition,
   mermaidOutput,
@@ -42,143 +64,816 @@ const ExcalidrawWrapper = ({
   const [excalidrawAPI, setExcalidrawAPI] = useState<any | null>(null);
   const [shapeInserter, setShapeInserter] = useState<ShapeInserter | null>(null);
   const [savedSettings, setSavedSettings] = useState(() => loadSettingsFromStorage());
+  const [isSceneInitialized, setIsSceneInitialized] = useState(false);
+  const sceneInitializedRef = useRef(false);
+  const lastViewportRef = useRef({ zoom: 0.85, scrollX: 0, scrollY: 0 });
+  const lastSelectedIdsRef = useRef<string>('');
+  const lastCodeTextRef = useRef<string>(DEFAULT_BUGGY_C_CODE);
+  const lintTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const cursorHideTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const [viewportState, setViewportState] = useState({ zoom: 0.85, scrollX: 0, scrollY: 0 });
+  const cCardCoordsRef = useRef({ x: 60, y: 475, width: 576, height: 235 });
+  const [cCardCoords, setCCardCoords] = useState({ x: 60, y: 475, width: 576, height: 235 });
+  const [isCodeCardPresent, setIsCodeCardPresent] = useState(true);
+  const partialDiagramIdsRef = useRef<Set<string>>(new Set());
+  const [selectedElements, setSelectedElements] = useState<any[]>([]);
+  const [isFixingCode, setIsFixingCode] = useState(false);
+  const [isCreateAgentOpen, setIsCreateAgentOpen] = useState(false);
+  const [isMCPOpen, setIsMCPOpen] = useState(false);
 
-  // Initialize ShapeInserter and apply default settings when API is ready
+  // Kernel WebSocket Bridge
+  const {
+    isConnected,
+    status,
+    setStatus,
+    metrics,
+    agentCursor,
+    setAgentCursor,
+    timelineEvents,
+    setTimelineEvents,
+    codeDiagnostics,
+    agents,
+    skills,
+    mcpServers,
+    lastMcpResult,
+    calendarAuthStatus,
+    lastCalendarEventAdded,
+    setLastCalendarEventAdded,
+    calendarCreatePrompt,
+    setCalendarCreatePrompt,
+    meetingLaunchPrompt,
+    setMeetingLaunchPrompt,
+    activeConnector,
+    commandQueue,
+    createAgent,
+    attachSkill,
+    callMCP,
+    setGoogleOAuthToken,
+    cancelQueuedTask,
+    dismissMeetingPrompt,
+    createCalendarEventMCP,
+    sendCommand,
+    lintCode,
+    fixCode,
+    stageMeet,
+    triggerSentinelTest,
+    rollback,
+    onDiagramGenerated,
+    onDiagramPartial,
+    onShapesGenerated,
+    onShapeStepDrawn,
+    onCodeFixed,
+    onCodeGenerated,
+    onTabStaged,
+    onDeadlockResolved,
+    onRollbackCompleted,
+    onCalendarAutoOpen,
+  } = useSystemOneSocket();
+
+  const openGcalAppOnAddRef = useRef(true);
+  const openedMeetingIdsRef = useRef<Set<string>>(new Set());
+
+  const showCursorTemporarily = useCallback(
+    (x: number, y: number, label: string, hideAfterMs: number = 1800) => {
+      if (cursorHideTimerRef.current) clearTimeout(cursorHideTimerRef.current);
+      setAgentCursor({ visible: true, x, y, label });
+      if (hideAfterMs > 0) {
+        cursorHideTimerRef.current = setTimeout(() => {
+          setAgentCursor((prev) => ({ ...prev, visible: false }));
+        }, hideAfterMs);
+      }
+    },
+    [setAgentCursor]
+  );
+
+  // Initialize ShapeInserter & Settings
   useEffect(() => {
     if (excalidrawAPI) {
       setShapeInserter(new ShapeInserter(excalidrawAPI));
-      
-      // Apply saved settings with a delay to ensure Excalidraw is fully initialized
       setTimeout(() => {
         forceApplySettings(excalidrawAPI, savedSettings);
       }, 100);
     }
-  }, [excalidrawAPI]); // Removed savedSettings from dependency array to prevent infinite loop
+  }, [excalidrawAPI]);
 
-  // Convert mermaid output to Excalidraw elements when mermaidOutput changes
+  const defaultInitialElements = useMemo(() => {
+    const cCodeElements = createCCodeCardElements(
+      60,
+      475,
+      DEFAULT_BUGGY_C_CODE,
+      "card_c_1",
+      "⚠️ Defect: missing_include / missing_semicolon"
+    );
+    return [...cCodeElements];
+  }, []);
+
+  // Initial Scene Setup: Ensure scene has initial elements & trigger C lint once connected
   useEffect(() => {
-    if (!excalidrawAPI || !mermaidOutput) {
-      return;
+    if (!excalidrawAPI) return;
+    if (!sceneInitializedRef.current) {
+      sceneInitializedRef.current = true;
+      setIsSceneInitialized(true);
+      setTimeout(() => {
+        const existingElements = excalidrawAPI.getSceneElements() || [];
+        if (existingElements.length === 0) {
+          excalidrawAPI.updateScene({ elements: defaultInitialElements });
+        }
+      }, 250);
+    }
+    if (isConnected) {
+      lintCode(DEFAULT_BUGGY_C_CODE, "card_c_1");
+    }
+  }, [excalidrawAPI, isConnected, lintCode, defaultInitialElements]);
+
+  // Sync timelineEvents from backend into canvas calendar cards (updates & newly attached MCP events)
+  useEffect(() => {
+    if (!excalidrawAPI || !isSceneInitialized || timelineEvents.length === 0) return;
+    let elements = excalidrawAPI.getSceneElements() || [];
+    let changed = false;
+    timelineEvents.forEach((evt) => {
+      const cardExists = elements.some((el: any) => el.id === `card_${evt.id}`);
+      if (!cardExists) {
+        const newCardEls = createTimelineCardElements([evt]);
+        elements = [...elements, ...newCardEls];
+        changed = true;
+      } else if (evt.status === 'staged') {
+        const badgeEl = elements.find((el: any) => el.id === `badge_${evt.id}`);
+        if (badgeEl && badgeEl.text !== evt.badge) {
+          elements = updateCalendarCardInElements(elements, evt.id, evt.badge, true);
+          changed = true;
+        }
+      }
+    });
+    if (changed) {
+      excalidrawAPI.updateScene({ elements });
+    }
+  }, [excalidrawAPI, isSceneInitialized, timelineEvents]);
+
+  // Hook up Kernel WebSocket Event Listeners
+  useEffect(() => {
+    const shiftDiagramElements = (skeletonElements: any[], targetX: number, targetY: number, diagramId?: string) => {
+      let minX = Infinity;
+      let minY = Infinity;
+      skeletonElements.forEach((el: any) => {
+        if (el.x < minX) minX = el.x;
+        if (el.y < minY) minY = el.y;
+      });
+      const offsetX = targetX - (minX === Infinity ? 0 : minX);
+      const offsetY = targetY - (minY === Infinity ? 0 : minY);
+      const shiftedSkeletons = skeletonElements.map((el: any) => ({
+        ...el,
+        x: el.x + offsetX,
+        y: el.y + offsetY,
+      }));
+      const converted = convertToExcalidrawElements(shiftedSkeletons);
+      if (!diagramId) return converted;
+      return converted.map((el: any) => ({
+        ...el,
+        customData: { ...(el.customData || {}), diagramStreamId: diagramId },
+      }));
+    };
+
+    // 1a. Live Incremental Diagram Streaming (shows parts as Ollama emits each line)
+    onDiagramPartial(async (data: { diagramId?: string; mermaid: string; step: number; target_coords?: { x: number; y: number } }) => {
+      if (!excalidrawAPI || !data.mermaid) return;
+      const diagramId = data.diagramId || "active_stream";
+      try {
+        const parsed = await parseMermaid(data.mermaid);
+        const { elements: skeletonElements, files } = graphToExcalidraw(parsed, {
+          fontSize: DEFAULT_FONT_SIZE,
+        });
+        if (!skeletonElements || skeletonElements.length === 0) return;
+
+        const targetX = data.target_coords?.x || 640;
+        const targetY = data.target_coords?.y || 475;
+        const converted = shiftDiagramElements(skeletonElements, targetX, targetY, diagramId);
+
+        partialDiagramIdsRef.current.add(diagramId);
+        const currentElements = (excalidrawAPI.getSceneElements() || []).filter(
+          (el: any) => el.customData?.diagramStreamId !== diagramId
+        );
+
+        if (files && Object.keys(files).length > 0) {
+          excalidrawAPI.addFiles(Object.values(files));
+        }
+        excalidrawAPI.updateScene({
+          elements: [...currentElements, ...converted],
+          commitToHistory: false,
+        });
+        if (data.step <= 1) {
+          excalidrawAPI.scrollToContent(converted, { fitToViewport: false, animate: true });
+        }
+        const newestEl = converted[converted.length - 1];
+        showCursorTemporarily(
+          newestEl?.x ?? targetX,
+          newestEl?.y ?? targetY,
+          `✦ CEO Agent: Drawing Part #${data.step}`,
+          0
+        );
+      } catch {
+        // Ignore transient incomplete syntax while tokens continue streaming
+      }
+    });
+
+    // 1. Text-to-Diagram Generation (Mermaid -> Native Excalidraw part by part)
+    onDiagramGenerated(async (data: { diagramId?: string; mermaid: string; summary: string; target_coords?: { x: number; y: number } }) => {
+      if (!excalidrawAPI) return;
+      const diagramId = data.diagramId || "active_stream";
+      const hadPartials = partialDiagramIdsRef.current.has(diagramId);
+      partialDiagramIdsRef.current.delete(diagramId);
+
+      try {
+        console.log("[SystemOne] Converting generated Mermaid to Excalidraw:", data.mermaid);
+        const parsed = await parseMermaid(data.mermaid);
+        const { elements: skeletonElements, files } = graphToExcalidraw(parsed, {
+          fontSize: DEFAULT_FONT_SIZE,
+        });
+
+        if (!skeletonElements || skeletonElements.length === 0) {
+          setStatus({ stage: 'error', message: '⚠ Diagram parser produced no elements' });
+          return;
+        }
+
+        const targetX = data.target_coords?.x || 640;
+        const targetY = data.target_coords?.y || 475;
+        const converted = shiftDiagramElements(skeletonElements, targetX, targetY);
+
+        if (files && Object.keys(files).length > 0) {
+          excalidrawAPI.addFiles(Object.values(files));
+        }
+
+        const baseElements = (excalidrawAPI.getSceneElements() || []).filter(
+          (el: any) => el.customData?.diagramStreamId !== diagramId
+        );
+
+        if (hadPartials || converted.length <= 2) {
+          excalidrawAPI.updateScene({
+            elements: [...baseElements, ...converted],
+            commitToHistory: true,
+          });
+          excalidrawAPI.scrollToContent(converted, { fitToViewport: false, animate: true });
+          showCursorTemporarily(targetX, targetY, `✦ CEO Agent: ${data.summary}`, 1800);
+          return;
+        }
+
+        // Progressive part-by-part drawing animation when generated in one burst
+        const parts: any[][] = [];
+        let cursorIdx = 0;
+        while (cursorIdx < converted.length) {
+          const el = converted[cursorIdx];
+          const chunk = [el];
+          const nextEl = converted[cursorIdx + 1];
+          if (nextEl && nextEl.type === 'text' && nextEl.containerId === el.id) {
+            chunk.push(nextEl);
+            cursorIdx += 2;
+          } else {
+            cursorIdx += 1;
+          }
+          parts.push(chunk);
+        }
+
+        let drawn: any[] = [];
+        for (let i = 0; i < parts.length; i++) {
+          drawn = [...drawn, ...parts[i]];
+          const isLast = i === parts.length - 1;
+          excalidrawAPI.updateScene({
+            elements: [...baseElements, ...drawn],
+            commitToHistory: isLast,
+          });
+          if (i === 0) {
+            excalidrawAPI.scrollToContent(converted, { fitToViewport: false, animate: true });
+          }
+          const focusEl = parts[i][0];
+          showCursorTemporarily(
+            focusEl?.x ?? targetX,
+            focusEl?.y ?? targetY,
+            isLast ? `✦ CEO Agent: ${data.summary}` : `✦ CEO Agent: Drawing part ${i + 1}/${parts.length}`,
+            isLast ? 1800 : 0
+          );
+          if (!isLast) {
+            await new Promise((resolve) => setTimeout(resolve, 130));
+          }
+        }
+      } catch (e) {
+        console.error("[SystemOne] Error rendering generated diagram:", e);
+        setStatus({
+          stage: 'error',
+          message: `⚠ Mermaid render error: ${e instanceof Error ? e.message : String(e)}`,
+        });
+      }
+    });
+
+    // 1b. Native Geometric Shapes Generation (Circle, Square, Rectangle, etc.)
+    onShapesGenerated((data: { shapes: any[]; summary: string; target_coords?: { x: number; y: number } }) => {
+      if (!excalidrawAPI || !Array.isArray(data.shapes)) return;
+      try {
+        const targetX = data.target_coords?.x || 640;
+        const targetY = data.target_coords?.y || 475;
+        const shapeEls = createNativeShapeElements(data.shapes, targetX, targetY);
+        const currentElements = excalidrawAPI.getSceneElements() || [];
+
+        excalidrawAPI.updateScene({
+          elements: [...currentElements, ...shapeEls],
+          commitToHistory: true,
+        });
+        excalidrawAPI.scrollToContent(shapeEls, { fitToViewport: false, animate: true });
+
+        showCursorTemporarily(targetX, targetY, `✦ CEO Agent: ${data.summary}`, 1800);
+      } catch (e) {
+        console.error("[SystemOne] Error rendering generated shapes:", e);
+      }
+    });
+
+    // 1c. Progressive Element-by-Element Shape Drawing (Scene Analysis)
+    onShapeStepDrawn((data: {
+      elements: any[];
+      label: string;
+      step_index: number;
+      total_steps: number;
+      is_final: boolean;
+      summary: string;
+      target_coords?: { x: number; y: number };
+    }) => {
+      if (!excalidrawAPI || !Array.isArray(data.elements)) return;
+      try {
+        const targetX = data.target_coords?.x || 640;
+        const targetY = data.target_coords?.y || 475;
+        const stepEls = createNativeShapeElements(data.elements, targetX, targetY);
+        const currentElements = excalidrawAPI.getSceneElements() || [];
+
+        excalidrawAPI.updateScene({
+          elements: [...currentElements, ...stepEls],
+          commitToHistory: data.is_final,
+        });
+
+        if (data.step_index === 0 || data.is_final) {
+          excalidrawAPI.scrollToContent(stepEls, { fitToViewport: false, animate: true });
+        }
+
+        const firstEl = data.elements[0] || {};
+        showCursorTemporarily(
+          targetX + (firstEl.x || 0),
+          targetY + (firstEl.y || 0),
+          data.is_final ? `✦ CEO Agent: ${data.summary}` : `✦ CEO Agent: ${data.label}`,
+          data.is_final ? 1800 : 0
+        );
+      } catch (e) {
+        console.error("[SystemOne] Error rendering step shape:", e);
+      }
+    });
+
+    // 2. Browser Tab Staged (Calendar Event Pre-warmed)
+    onTabStaged((data: any) => {
+      if (!excalidrawAPI) return;
+      const current = excalidrawAPI.getSceneElements() || [];
+      const updated = updateCalendarCardInElements(current, data.eventId, data.badge, true);
+      excalidrawAPI.updateScene({ elements: updated });
+
+      showCursorTemporarily(60, 635, `✦ CEO Agent: Staged & Ready (PID: ${data.pid})`, 1800);
+    });
+
+    // 3. C Code Fixed (One-Click Repair)
+    onCodeFixed((data: any) => {
+      if (!excalidrawAPI) return;
+      setIsFixingCode(false);
+      const cardId = data.cardId || data.card_id || "card_c_1";
+      const repairedCode = data.repairedCode || data.repaired_code;
+      if (!repairedCode) return;
+      lastCodeTextRef.current = repairedCode;
+      const current = excalidrawAPI.getSceneElements() || [];
+      const updated = updateCCodeCardInElements(current, cardId, repairedCode, data.badge);
+      const updatedCard = updated.find((el: any) => el.id === cardId);
+      if (updatedCard && cardId === "card_c_1") {
+        const nextCoords = {
+          x: updatedCard.x,
+          y: updatedCard.y,
+          width: updatedCard.width,
+          height: updatedCard.height,
+        };
+        cCardCoordsRef.current = nextCoords;
+        setCCardCoords(nextCoords);
+      }
+      excalidrawAPI.updateScene({ elements: updated, commitToHistory: true });
+
+      showCursorTemporarily(updatedCard?.x || 60, updatedCard?.y || 845, `✦ CEO Agent: ${data.badge}`, 1800);
+    });
+
+    // 3b. C Code Generated (Dedicated code-gen prompt)
+    onCodeGenerated((data: {
+      cardId: string;
+      code: string;
+      filename?: string;
+      summary: string;
+      coords?: { x: number; y: number };
+    }) => {
+      if (!excalidrawAPI || !data.code) return;
+      const current = excalidrawAPI.getSceneElements() || [];
+      const existingGenCount = current.filter(
+        (el: any) =>
+          typeof el.id === 'string' &&
+          (el.id.startsWith('card_code_gen_') || el.id.startsWith('card_c_gen_')) &&
+          el.type === 'rectangle'
+      ).length;
+      const targetX = data.coords?.x ?? 60;
+      const targetY = data.coords?.y ?? (775 + existingGenCount * 320);
+      const cardEls = createCCodeCardElements(
+        targetX,
+        targetY,
+        data.code,
+        data.cardId || `card_c_gen_${Date.now()}`,
+        '✓ Generated',
+        data.filename || 'program.c',
+        true
+      );
+      excalidrawAPI.updateScene({
+        elements: [...current, ...cardEls],
+        commitToHistory: true,
+      });
+      excalidrawAPI.scrollToContent(cardEls, { fitToViewport: false, animate: true });
+      showCursorTemporarily(targetX, targetY, `✦ CEO Agent: ${data.summary || 'C Code Ready'}`, 1800);
+    });
+
+    // 4. Anti-Ostrich Deadlock Sentinel Preemption
+    onDeadlockResolved((data: any) => {
+      if (!excalidrawAPI) return;
+      const current = excalidrawAPI.getSceneElements() || [];
+      const firstCalCard = current.find((el: any) => el.customData?.type === "calendar_card");
+      if (firstCalCard?.customData?.eventId) {
+        const updated = updateCalendarCardInElements(
+          current,
+          firstCalCard.customData.eventId,
+          data.badge || "⏸️ Yielded to active task ➔ ▶️ Resumed",
+          true
+        );
+        excalidrawAPI.updateScene({ elements: updated });
+      }
+
+      showCursorTemporarily(60, 635, "✦ CEO Agent: Deadlock Resolved (18ms)", 1800);
+    });
+
+    // 5. Action Journal Rollback
+    onRollbackCompleted((data: any) => {
+      if (!excalidrawAPI) return;
+      const compensation = data.compensation || {};
+      if (compensation.action === "restore_code" && compensation.original_code) {
+        const current = excalidrawAPI.getSceneElements() || [];
+        const cardId = compensation.card_id || "card_c_1";
+        lastCodeTextRef.current = compensation.original_code;
+        const reverted = updateCCodeCardInElements(current, cardId, compensation.original_code, "⚠️ Defect Detected", false);
+        const revertedCard = reverted.find((el: any) => el.id === cardId);
+        if (revertedCard && cardId === "card_c_1") {
+          const nextCoords = {
+            x: revertedCard.x,
+            y: revertedCard.y,
+            width: revertedCard.width,
+            height: revertedCard.height,
+          };
+          cCardCoordsRef.current = nextCoords;
+          setCCardCoords(nextCoords);
+        }
+        excalidrawAPI.updateScene({ elements: reverted, commitToHistory: true });
+        lintCode(compensation.original_code, cardId);
+      }
+    });
+  }, [
+    excalidrawAPI,
+    onDiagramGenerated,
+    onDiagramPartial,
+    onShapesGenerated,
+    onShapeStepDrawn,
+    onTabStaged,
+    onCodeFixed,
+    onCodeGenerated,
+    onDeadlockResolved,
+    onRollbackCompleted,
+    showCursorTemporarily,
+    lintCode,
+  ]);
+
+  // Open Google Calendar App template link when OAuth direct sync is not active
+  useEffect(() => {
+    if (!lastCalendarEventAdded) return;
+    if (
+      openGcalAppOnAddRef.current &&
+      !lastCalendarEventAdded.oauth_connected &&
+      lastCalendarEventAdded.google_calendar_url
+    ) {
+      window.open(lastCalendarEventAdded.google_calendar_url, '_blank', 'noopener,noreferrer');
+    }
+    setLastCalendarEventAdded(null);
+  }, [lastCalendarEventAdded, setLastCalendarEventAdded]);
+
+  // Handle Selection & Viewport state changes with equality thresholds
+  const handleExcalidrawChange = useCallback((elements: readonly any[], appState: any) => {
+    if (!appState) return;
+
+    const zoom = appState.zoom?.value || 1;
+    const scrollX = appState.scrollX || 0;
+    const scrollY = appState.scrollY || 0;
+
+    if (
+      Math.abs(lastViewportRef.current.zoom - zoom) > 0.001 ||
+      Math.abs(lastViewportRef.current.scrollX - scrollX) > 1 ||
+      Math.abs(lastViewportRef.current.scrollY - scrollY) > 1
+    ) {
+      lastViewportRef.current = { zoom, scrollX, scrollY };
+      setViewportState({ zoom, scrollX, scrollY });
     }
 
-    try {
-      console.log("Converting mermaid to Excalidraw...", mermaidOutput);
-      
-      // Step 1: Get skeleton elements from mermaid
-      const { elements: skeletonElements, files } = graphToExcalidraw(mermaidOutput, {
-        fontSize: DEFAULT_FONT_SIZE,
-      });
+    const selectedKeys = Object.keys(appState.selectedElementIds || {})
+      .filter((id) => appState.selectedElementIds[id])
+      .sort()
+      .join(',');
 
-      console.log("Skeleton elements from mermaid:", skeletonElements);
+    if (selectedKeys !== lastSelectedIdsRef.current) {
+      lastSelectedIdsRef.current = selectedKeys;
+      if (selectedKeys.length > 0) {
+        const idSet = new Set(selectedKeys.split(','));
+        const selected = elements.filter((el) => idSet.has(el.id));
+        setSelectedElements(selected);
+      } else {
+        setSelectedElements([]);
+      }
+    }
 
-      if (!skeletonElements || skeletonElements.length === 0) {
-        console.log("No skeleton elements to convert");
+    // 300ms debounced non-intrusive C code linting on canvas text edits & deletion detection
+    const cardEl = elements.find((el) => el.id === 'card_c_1' && !el.isDeleted);
+    setIsCodeCardPresent((prev) => (prev === Boolean(cardEl) ? prev : Boolean(cardEl)));
+    if (cardEl) {
+      const prev = cCardCoordsRef.current;
+      if (
+        Math.abs(prev.x - cardEl.x) > 1 ||
+        Math.abs(prev.y - cardEl.y) > 1 ||
+        Math.abs(prev.width - cardEl.width) > 1 ||
+        Math.abs(prev.height - cardEl.height) > 1
+      ) {
+        const nextCoords = { x: cardEl.x, y: cardEl.y, width: cardEl.width, height: cardEl.height };
+        cCardCoordsRef.current = nextCoords;
+        setCCardCoords(nextCoords);
+      }
+    }
+    const codeEl = elements.find((el) => el.id === 'code_card_c_1' && !el.isDeleted);
+    if (codeEl && typeof codeEl.text === 'string' && codeEl.text !== lastCodeTextRef.current) {
+      lastCodeTextRef.current = codeEl.text;
+      if (lintTimerRef.current) clearTimeout(lintTimerRef.current);
+      const editedText = codeEl.text;
+      lintTimerRef.current = setTimeout(() => {
+        lintCode(editedText, 'card_c_1');
+      }, 300);
+    }
+  }, [lintCode]);
+
+  const handleExcalidrawAPIMount = useCallback((api: any) => {
+    setExcalidrawAPI((prev: any) => (prev === api ? prev : api));
+  }, []);
+
+  const initialData = useMemo(() => {
+    return {
+      elements: defaultInitialElements,
+      appState: {
+        currentItemFontFamily: savedSettings.font === 'Virgil' ? 1 : savedSettings.font === 'Helvetica' ? 2 : 3,
+        currentItemFontSize: savedSettings.fontSize,
+        currentItemStrokeColor: savedSettings.strokeColor,
+        currentItemBackgroundColor: savedSettings.backgroundColor,
+        currentItemStrokeWidth: savedSettings.strokeWidth,
+        currentItemOpacity: savedSettings.opacity,
+        currentItemRoughness: savedSettings.roughness,
+        currentItemFillStyle: "solid" as const,
+        gridSize: savedSettings.gridMode ? 20 : null,
+        zenModeEnabled: savedSettings.zenMode,
+        viewBackgroundColor: savedSettings.viewBackgroundColor || "#ffffff",
+        zoom: { value: 0.85 },
+      },
+    };
+  }, [savedSettings, defaultInitialElements]);
+
+  const uiOptions = useMemo(() => {
+    return {
+      canvasActions: {
+        loadScene: false,
+        export: false,
+        saveToActiveFile: false,
+        toggleTheme: false,
+        clearCanvas: false,
+      },
+      tools: {
+        image: true,
+      },
+    };
+  }, []);
+
+  const handleAddReferenceCodeBox = useCallback(() => {
+    if (!excalidrawAPI) return;
+    const filtered = (excalidrawAPI.getSceneElements() || []).filter(
+      (el: any) =>
+        el.id !== 'card_c_1' &&
+        el.id !== 'header_card_c_1' &&
+        el.id !== 'code_card_c_1'
+    );
+    const refEls = createCCodeCardElements(
+      60,
+      475,
+      DEFAULT_BUGGY_C_CODE,
+      'card_c_1',
+      '⚠️ Defect: missing_include / missing_semicolon',
+      'buffer_alloc.c',
+      false
+    );
+    const cardRect = refEls.find((el: any) => el.id === 'card_c_1');
+    if (cardRect) {
+      const nextCoords = { x: cardRect.x, y: cardRect.y, width: cardRect.width, height: cardRect.height };
+      cCardCoordsRef.current = nextCoords;
+      setCCardCoords(nextCoords);
+    }
+    lastCodeTextRef.current = DEFAULT_BUGGY_C_CODE;
+    setIsCodeCardPresent(true);
+    excalidrawAPI.updateScene({
+      elements: [...filtered, ...refEls],
+      commitToHistory: true,
+    });
+    excalidrawAPI.scrollToContent(refEls, { fitToViewport: false, animate: true });
+    lintCode(DEFAULT_BUGGY_C_CODE, 'card_c_1');
+    showCursorTemporarily(60, 475, '✦ Code Fix Agent: Added Reference Yellow Box', 1600);
+  }, [excalidrawAPI, lintCode, showCursorTemporarily]);
+
+  // One-Click Fix Code Handler
+  const handleFixCode = useCallback(() => {
+    setIsFixingCode(true);
+    setStatus({
+      stage: 'executing',
+      message: '⚙️ CEO Orchestrator: Repairing C code defect via System-2...',
+    });
+    const { x, y } = cCardCoordsRef.current;
+    showCursorTemporarily(x, y, '✦ CEO Agent: Repairing C Code Defect', 2400);
+    const currentElements = excalidrawAPI?.getSceneElements() || [];
+    const codeEl = currentElements.find((el: any) => el.id === 'code_card_c_1' && !el.isDeleted);
+    const liveCode = codeEl?.text || DEFAULT_BUGGY_C_CODE;
+    fixCode(liveCode, 'card_c_1', 'auto', { x, y });
+  }, [excalidrawAPI, fixCode, setStatus, showCursorTemporarily]);
+
+  const handleConfirmOpenMeeting = useCallback(
+    (evt: any) => {
+      const evtId = evt?.id;
+      if (evtId && openedMeetingIdsRef.current.has(evtId)) {
+        setMeetingLaunchPrompt(null);
         return;
       }
-
-      // Step 2: Convert skeleton elements to proper Excalidraw elements
-      const excalidrawElements = convertToExcalidrawElements(skeletonElements);
-      
-      console.log("Converted Excalidraw elements:", excalidrawElements);
-
-      // Reset scene and add elements
-      excalidrawAPI.resetScene();
-      
-      setTimeout(() => {
-        try {
-          excalidrawAPI.updateScene({ 
-            elements: excalidrawElements,
-            appState: {
-              viewBackgroundColor: savedSettings.viewBackgroundColor
-            }
-          });
-          console.log("Added", excalidrawElements.length, "properly converted elements");
-          
-          // Add files if any
-          if (files && Object.keys(files).length > 0) {
-            excalidrawAPI.addFiles(Object.values(files));
-            console.log("Added files");
-          }
-          
-          // Re-apply settings after mermaid conversion to ensure they stick
-          setTimeout(() => {
-            // Apply settings to newly created elements
-            applySettingsToExistingElements(excalidrawAPI, savedSettings);
-            
-            // Force apply general settings
-            forceApplySettings(excalidrawAPI, savedSettings, () => {
-              // Scroll to content after settings are fully applied
-              if (excalidrawAPI.scrollToContent) {
-                excalidrawAPI.scrollToContent();
-              }
-            });
-          }, 100);
-          
-        } catch (innerError) {
-          console.error("Error adding elements:", innerError);
-        }
-      }, 50);
-      
-    } catch (error) {
-      console.error("Error converting mermaid:", error);
-    }
-  }, [excalidrawAPI, mermaidOutput]);
-
-  const handleShapeSelect = (shapeType: string) => {
-    if (shapeInserter) {
-      const success = shapeInserter.insertShape(shapeType);
-      if (!success) {
-        console.error(`Failed to insert shape: ${shapeType}`);
+      if (evtId) {
+        openedMeetingIdsRef.current.add(evtId);
       }
-    }
-  };
+      const targetUrl = evt?.meet_url || 'https://meet.google.com/abc-defg-hij';
+      window.open(targetUrl, '_blank', 'noopener,noreferrer');
+      if (evtId) {
+        stageMeet(evtId);
+      }
+      setMeetingLaunchPrompt(null);
+      setStatus({
+        stage: 'completed',
+        message: `✓ Opened '${evt?.title || 'Meeting'}' link in a new browser tab`,
+        pillColor: 'green',
+      });
+    },
+    [stageMeet, setMeetingLaunchPrompt, setStatus]
+  );
+
+  useEffect(() => {
+    onCalendarAutoOpen((data: any) => {
+      if (data?.event) {
+        handleConfirmOpenMeeting(data.event);
+      }
+    });
+  }, [onCalendarAutoOpen, handleConfirmOpenMeeting]);
+
+  const cCardDiagnostic = useMemo(() => {
+    return codeDiagnostics['card_c_1'] || {
+      cardId: 'card_c_1',
+      defect: 'missing_include',
+      tag: '⚠️ Defect: missing_include / missing_semicolon',
+      message: 'Missing #include <stdlib.h> and missing free(buf) deallocation.',
+      has_defect: true,
+    };
+  }, [codeDiagnostics]);
 
   return (
-    <div className="h-full w-full">
+    <div className="relative h-full w-full overflow-hidden bg-slate-900">
+      {/* Top-Right Kernel Hardware Monitor HUD */}
+      <KernelMonitor metrics={metrics} isConnected={isConnected} />
+
+      {/* Spatial CEO Orchestrator & Worker Agents Canvas Hierarchy Overlay */}
+      <AgentHierarchyOverlay
+        agents={agents}
+        activeConnector={activeConnector}
+        zoom={viewportState.zoom}
+        scrollX={viewportState.scrollX}
+        scrollY={viewportState.scrollY}
+        isCodeCardPresent={isCodeCardPresent}
+        onAddReferenceCodeBox={handleAddReferenceCodeBox}
+        onOpenCreateAgent={() => setIsCreateAgentOpen(true)}
+        onOpenMCPModal={() => setIsMCPOpen(true)}
+      />
+
+      {/* Dynamic Agent Creation Modal (+ button) */}
+      <CreateAgentModal
+        isOpen={isCreateAgentOpen}
+        onClose={() => setIsCreateAgentOpen(false)}
+        availableSkills={skills}
+        onCreateAgent={createAgent}
+      />
+
+      {/* Model Context Protocol (MCP) & Claude Skills Drawer */}
+      <MCPDrawer
+        isOpen={isMCPOpen}
+        onClose={() => setIsMCPOpen(false)}
+        mcpServers={mcpServers}
+        skills={skills}
+        lastMcpResult={lastMcpResult}
+        calendarAuthStatus={calendarAuthStatus}
+        onSaveGoogleToken={setGoogleOAuthToken}
+        onCallMCP={callMCP}
+      />
+
+      {/* Google Calendar MCP Event Creation Popup (prompts for Gmail ID) */}
+      <CalendarEventModal
+        isOpen={!!calendarCreatePrompt}
+        suggestedTitle={calendarCreatePrompt?.suggestedTitle}
+        oauthConnected={calendarAuthStatus.oauth_connected}
+        onOpenMCP={() => {
+          setCalendarCreatePrompt(null);
+          setIsMCPOpen(true);
+        }}
+        onClose={() => setCalendarCreatePrompt(null)}
+        onSubmit={({ openInGoogleCalendarApp, ...payload }) => {
+          openGcalAppOnAddRef.current = openInGoogleCalendarApp ?? !calendarAuthStatus.oauth_connected;
+          createCalendarEventMCP(payload);
+        }}
+      />
+
+      {/* T-60s Notify / T-30s Auto-Open Meeting Link Prompt */}
+      <MeetingLaunchPrompt
+        promptData={meetingLaunchPrompt}
+        onConfirmOpen={handleConfirmOpenMeeting}
+        onDismiss={() => {
+          if (meetingLaunchPrompt?.event?.id) {
+            dismissMeetingPrompt(meetingLaunchPrompt.event.id);
+          }
+          setMeetingLaunchPrompt(null);
+        }}
+      />
+
+      {/* Floating Spatial C Code Diagnostic & [⚡ Fix Code] Button Overlay */}
+      <CodeFixOverlay
+        diagnostic={isCodeCardPresent ? cCardDiagnostic : null}
+        coords={cCardCoords}
+        zoom={viewportState.zoom}
+        scrollX={viewportState.scrollX}
+        scrollY={viewportState.scrollY}
+        onFixCode={handleFixCode}
+        isFixing={isFixingCode}
+      />
+
+      {/* Live '✦ CEO Agent' Spatial Cursor Canvas Overlay */}
+      <AgentCursor
+        cursor={agentCursor}
+        zoom={viewportState.zoom}
+        scrollX={viewportState.scrollX}
+        scrollY={viewportState.scrollY}
+      />
+
+      {/* Top Custom Toolbar */}
       <CustomToolbar
         excalidrawAPI={excalidrawAPI}
-        onShapeSelect={handleShapeSelect}
+        onShapeSelect={(type) => shapeInserter?.insertShape(type)}
         mermaidData={mermaidData}
         onChange={onChange}
         initialChatMessages={initialChatMessages}
         showAIPanel={showAIPanel}
         onCloseAIPanel={onCloseAIPanel}
       />
-      
+
+      {/* Full-Screen Canvas */}
       <div className="h-full w-full">
         <Excalidraw
-          initialData={{
-            appState: {
-              currentItemFontFamily: savedSettings.font === 'Virgil' ? 1 : savedSettings.font === 'Helvetica' ? 2 : 3,
-              currentItemFontSize: savedSettings.fontSize,
-              currentItemStrokeColor: savedSettings.strokeColor,
-              currentItemBackgroundColor: savedSettings.backgroundColor,
-              currentItemStrokeWidth: savedSettings.strokeWidth,
-              currentItemOpacity: savedSettings.opacity,
-              currentItemRoughness: savedSettings.roughness,
-              currentItemFillStyle: "solid",
-              gridSize: savedSettings.gridMode ? 20 : null,
-              zenModeEnabled: savedSettings.zenMode,
-              viewBackgroundColor: savedSettings.viewBackgroundColor
-            }
-          }}
-          UIOptions={{
-            canvasActions: {
-              loadScene: false,
-              export: false,
-              saveToActiveFile: false,
-              toggleTheme: false,
-              clearCanvas: false
-            },
-            tools: {
-              image: true
-            }
-          }}
-          excalidrawAPI={(api) => {
-            setExcalidrawAPI(api);
-          }}
+          initialData={initialData}
+          UIOptions={uiOptions}
+          onChange={handleExcalidrawChange}
+          excalidrawAPI={handleExcalidrawAPIMount}
         />
       </div>
+
+      {/* Miro Sidekick Bottom Floating Command Dock with Live Status Pill & Queue */}
+      <CommandDock
+        onSubmit={sendCommand}
+        status={status}
+        queueState={commandQueue}
+        onCancelQueuedTask={cancelQueuedTask}
+        selectedElements={selectedElements}
+        onTriggerSentinel={triggerSentinelTest}
+        onRollback={rollback}
+        onStageMeeting={(eventId) => stageMeet(eventId)}
+        onFixCode={handleFixCode}
+        onOpenCreateAgent={() => setIsCreateAgentOpen(true)}
+        onOpenMCP={() => setIsMCPOpen(true)}
+      />
     </div>
   );
 };

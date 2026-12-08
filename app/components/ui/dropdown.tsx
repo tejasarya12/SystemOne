@@ -13,6 +13,7 @@ interface DropdownProps {
   trigger: React.ReactNode;
   items: DropdownItem[];
   align?: 'left' | 'right';
+  side?: 'bottom' | 'left';
   className?: string;
 }
 
@@ -20,6 +21,7 @@ export const Dropdown: React.FC<DropdownProps> = ({
   trigger,
   items,
   align = 'left',
+  side = 'bottom',
   className = ''
 }) => {
   const [isOpen, setIsOpen] = useState(false);
@@ -69,8 +71,10 @@ export const Dropdown: React.FC<DropdownProps> = ({
       {isOpen && (
         <div
           className={cn(
-            'absolute top-full z-50 mt-2 min-w-[200px] rounded-lg bg-white shadow-xl border border-gray-200/60 backdrop-blur-sm',
-            align === 'right' ? 'right-0' : 'left-0'
+            'absolute z-50 min-w-[200px] rounded-lg bg-white shadow-xl border border-gray-200/60 backdrop-blur-sm',
+            side === 'left'
+              ? 'right-full bottom-0 mr-2'
+              : cn('top-full mt-2', align === 'right' ? 'right-0' : 'left-0')
           )}
         >
           <div className="p-1">

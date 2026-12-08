@@ -1,18 +1,14 @@
 import React from 'react'
 import type { Metadata } from 'next'
-import { Inter } from 'next/font/google'
 import './styles/globals.css'
 
-const inter = Inter({ subsets: ['latin'] })
-
 export const metadata: Metadata = {
-  title: 'AI Diagram Generator - Mermaid to Excalidraw',
-  description: 'Transform your ideas into professional diagrams using natural language. Convert Mermaid diagrams to interactive Excalidraw visualizations.',
-  keywords: ['mermaid', 'excalidraw', 'diagrams', 'AI', 'flowchart', 'visualization'],
-  authors: [{ name: 'Excalidraw Team' }],
+  title: 'System One Mini OS',
+  description: 'Autonomous, spatial, canvas-native operating system built on top of Excalidraw',
+  keywords: ['excalidraw', 'system one', 'spatial agent', 'mini os', 'mermaid', 'diagrams'],
   openGraph: {
-    title: 'AI Diagram Generator',
-    description: 'Transform your ideas into professional diagrams using natural language',
+    title: 'System One Mini OS',
+    description: 'Autonomous, spatial, canvas-native operating system built on top of Excalidraw',
     type: 'website',
   },
 }
@@ -24,9 +20,9 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en">
-      <body className={inter.className}>
+      <body className="antialiased font-sans bg-slate-900 text-slate-100">
         {children}
       </body>
     </html>
   )
-} 
+}

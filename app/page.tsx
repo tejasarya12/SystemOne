@@ -26,12 +26,10 @@ export default function Home() {
   const [showAIPanel, setShowAIPanel] = useState(false);
   const deferredMermaidData = useDeferredValue(mermaidData);
 
-  // Show welcome dialog on first load
+  // Default to false for seamless direct entry into System One Mini OS
   useEffect(() => {
-    const hasSeenWelcome = localStorage.getItem('turify-has-seen-welcome');
-    if (!hasSeenWelcome) {
-      setShowWelcomeDialog(true);
-    }
+    // Welcome dialog can be opened from toolbar settings if needed
+    setShowWelcomeDialog(false);
   }, []);
 
   const handleOnChange = useCallback(

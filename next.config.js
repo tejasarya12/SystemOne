@@ -1,5 +1,18 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
+const distDirName = process.env.NEXT_DIST_DIR ? process.env.NEXT_DIST_DIR.trim() : '.next';
+try {
+  const distPkgPath = path.join(process.cwd(), distDirName, 'package.json');
+  fs.mkdirSync(path.dirname(distPkgPath), { recursive: true });
+  if (!fs.existsSync(distPkgPath)) {
+    fs.writeFileSync(distPkgPath, '{"type":"commonjs"}\n', 'utf8');
+  }
+} catch {}
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  distDir: distDirName,
   experimental: {
     optimizePackageImports: ['@excalidraw/excalidraw'],
   },

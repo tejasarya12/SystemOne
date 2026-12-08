@@ -42,18 +42,41 @@ const convertSvgToGraphImage = (svgContainer: HTMLDivElement) => {
   return graphImage;
 };
 
-export const parseMermaid = async (
+let mermaidInitialized = false;
+let parseQueue: Promise<unknown> = Promise.resolve();
+
+const runParseMermaid = async (
   definition: string,
   config: MermaidConfig = MERMAID_CONFIG
 ): Promise<Flowchart | GraphImage | Sequence | Class> => {
-  mermaid.initialize({ ...MERMAID_CONFIG, ...config });
-  // Parse the diagram
-  const diagram = await mermaid.mermaidAPI.getDiagramFromText(
-    encodeEntities(definition)
-  );
+  if (!mermaidInitialized) {
+    mermaid.initialize({ ...MERMAID_CONFIG, startOnLoad: false, ...config });
+    mermaidInitialized = true;
+  }
 
-  // Render the SVG diagram
-  const { svg } = await mermaid.render("mermaid-to-excalidraw", definition);
+  // Parse the diagram (ignore benign duplicate-registration errors in Mermaid v10.9)
+  let diagram;
+  try {
+    diagram = await mermaid.mermaidAPI.getDiagramFromText(
+      encodeEntities(definition)
+    );
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes("already registered")) {
+      diagram = await mermaid.mermaidAPI.getDiagramFromText(
+        encodeEntities(definition)
+      );
+    } else {
+      throw err;
+    }
+  }
+
+  // Render the SVG diagram with unique ID to avoid collisions across consecutive calls
+  const renderId = `mermaid-to-excalidraw-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const { svg } = await mermaid.render(renderId, definition);
+
+  const stale = document.getElementById("mermaid-diagram");
+  if (stale) stale.remove();
 
   // Append Svg to DOM
   const svgContainer = document.createElement("div");
@@ -89,4 +112,13 @@ export const parseMermaid = async (
   svgContainer.remove();
 
   return data;
+};
+
+export const parseMermaid = async (
+  definition: string,
+  config: MermaidConfig = MERMAID_CONFIG
+): Promise<Flowchart | GraphImage | Sequence | Class> => {
+  const next = parseQueue.then(() => runParseMermaid(definition, config));
+  parseQueue = next.catch(() => undefined);
+  return next;
 };
