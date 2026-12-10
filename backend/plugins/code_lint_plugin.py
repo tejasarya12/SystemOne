@@ -42,16 +42,31 @@ class CodeLintPlugin:
     ) -> Dict[str, Any]:
         start = time.perf_counter()
 
-        repair_result = await self.generator_plugin.generate_c_fix(code, defect)
+        # Stage 1: System-1 (tev1:4b) selects exact offending line & defect from user's live code
+        diag = await self.decision_plugin.classify_c_defect(code)
+        selected_line = int(diag.get("line", 0) or 0)
+        selected_line_text = str(diag.get("error_line", "") or "")
+        detected_defect = diag.get("defect") or defect
+        defect_message = str(diag.get("message", "") or "")
+
+        # Stage 2: System-2 (qwen2.5-coder:7b) + GitHub MCP takes System-1's selected line and produces error-free code
+        repair_result = await self.generator_plugin.generate_c_fix(
+            code,
+            defect=detected_defect,
+            error_line=selected_line,
+            error_line_text=selected_line_text,
+            defect_message=defect_message,
+        )
         repaired_code = repair_result["repaired_code"]
-        summary = repair_result.get("summary", "Fixed missing semicolon and added free(ptr) cleanup")
+        summary = repair_result.get("summary", "Repaired C syntax error")
 
         journal_entry = action_journal.record_entry(
             action_type="code_fix",
             pid=pid,
             payload={
                 "card_id": card_id,
-                "defect": defect,
+                "defect": detected_defect,
+                "error_line": selected_line,
                 "original_code": code,
                 "repaired_code": repaired_code,
             },
@@ -69,10 +84,13 @@ class CodeLintPlugin:
         return {
             "repaired_code": repaired_code,
             "card_id": card_id,
-            "defect": defect,
+            "defect": detected_defect,
+            "error_line": selected_line,
+            "error_line_text": selected_line_text,
             "badge": "✓ Verified",
             "summary": summary,
             "latency_ms": latency_ms,
+            "github_refs": repair_result.get("github_refs", []),
             "journal_id": journal_entry["entry_id"],
         }
 

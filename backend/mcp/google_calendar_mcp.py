@@ -1,8 +1,9 @@
 import os
+import re
 import json
 import logging
 from datetime import datetime, timedelta, timezone
-from urllib.parse import urlencode
+from urllib.parse import urlencode, quote
 from typing import Dict, Any, List, Optional
 from pathlib import Path
 import httpx
@@ -143,82 +144,175 @@ class GoogleCalendarMCPConnector(BaseMCPConnector):
         else:
             raise ValueError(f"Unknown Google Calendar MCP tool: {tool_name}")
 
-    async def _fetch_calendar_events(self, user_email: str, days_ahead: int, max_results: int) -> Dict[str, Any]:
-        # Tier 1: Real OAuth2 API if credentials exist
-        if self.token_path.exists() and self.credentials_path.exists():
-            try:
-                # Attempt Google Calendar API v3
-                logger.info(f"[GoogleCalendarMCP] Querying live Google Calendar API for {user_email}")
-                # Real API querying logic...
-            except Exception as e:
-                logger.warning(f"[GoogleCalendarMCP] Live OAuth failed: {e}. Falling back to user mock schedule.")
+    @staticmethod
+    def _is_valid_gmail(email: str) -> bool:
+        return bool(re.match(r"^[a-zA-Z0-9._%+-]+@gmail\.com$", (email or "").strip(), flags=re.IGNORECASE))
 
-        # Tier 2: Resilient structured schedule tailored to the specific user email
-        now = datetime.now()
-        events = [
-            {
-                "id": "evt_sprint_review",
-                "user_email": user_email,
-                "title": "10:00 AM Sprint Review",
-                "subtitle": "Google Meet + Sprint Docs",
-                "start_time": (now.replace(hour=10, minute=0)).isoformat(),
-                "end_time": (now.replace(hour=10, minute=45)).isoformat(),
-                "start_time_display": "10:00 AM - 10:45 AM",
-                "meet_url": "https://meet.google.com/abc-defg-hij",
-                "docs_url": "https://docs.google.com/document/d/sprint-review",
-                "status": "scheduled",
-                "badge": "⏳ Scheduled",
-                "attendees": [user_email, "team-lead@company.com", "product@company.com"],
-            },
-            {
-                "id": "evt_dsa_practice",
-                "user_email": user_email,
-                "title": "11:30 AM DSA Practice",
-                "subtitle": "LeetCode Dynamic Programming",
-                "start_time": (now.replace(hour=11, minute=30)).isoformat(),
-                "end_time": (now.replace(hour=12, minute=30)).isoformat(),
-                "start_time_display": "11:30 AM - 12:30 PM",
-                "meet_url": "https://leetcode.com/problemset/all/",
-                "docs_url": "https://docs.google.com/document/d/dsa-notes",
-                "status": "scheduled",
-                "badge": "⏳ Scheduled",
-                "attendees": [user_email],
-            },
-            {
-                "id": "evt_arch_sync",
-                "user_email": user_email,
-                "title": "02:00 PM System Architecture Sync",
-                "subtitle": "Excalidraw Whiteboard Session",
-                "start_time": (now.replace(hour=14, minute=0)).isoformat(),
-                "end_time": (now.replace(hour=15, minute=0)).isoformat(),
-                "start_time_display": "02:00 PM - 03:00 PM",
-                "meet_url": "https://meet.google.com/xyz-uvwx-rst",
-                "docs_url": "https://excalidraw.com",
-                "status": "scheduled",
-                "badge": "⏳ Scheduled",
-                "attendees": [user_email, "cto@company.com"],
-            },
-            {
-                "id": "evt_kernel_standup",
-                "user_email": user_email,
-                "title": "04:30 PM Kernel Release Standup",
-                "subtitle": "System One OS Team",
-                "start_time": (now.replace(hour=16, minute=30)).isoformat(),
-                "end_time": (now.replace(hour=17, minute=0)).isoformat(),
-                "start_time_display": "04:30 PM - 05:00 PM",
-                "meet_url": "https://meet.google.com/sys-mini-os",
-                "docs_url": "https://github.com/sys1-mini-os",
-                "status": "scheduled",
-                "badge": "⏳ Scheduled",
-                "attendees": [user_email, "kernel-team@company.com"],
-            },
-        ]
+    async def _fetch_calendar_events(self, user_email: str, days_ahead: int, max_results: int) -> Dict[str, Any]:
+        clean_email = (user_email or "").strip()
+        if not self._is_valid_gmail(clean_email):
+            return {
+                "status": "error",
+                "mcp_server": "google-calendar-mcp",
+                "user_email": clean_email,
+                "error": "Please provide a valid Gmail ID (e.g. yourname@gmail.com).",
+                "events_count": 0,
+                "events": [],
+            }
+
+        live_events: List[Dict[str, Any]] = []
+        oauth_connected = False
+        source_mode = "google-calendar-empty"
+        bearer_token = self.get_bearer_token()
+
+        # Tier 1: Real Google Calendar API v3 when Bearer token exists
+        if bearer_token:
+            oauth_connected = True
+            try:
+                now_utc = datetime.now(timezone.utc)
+                time_min = now_utc.isoformat()
+                time_max = (now_utc + timedelta(days=max(1, days_ahead))).isoformat()
+                async with httpx.AsyncClient(timeout=5.0) as client:
+                    resp = await client.get(
+                        f"https://www.googleapis.com/calendar/v3/calendars/{quote(clean_email, safe='')}/events",
+                        params={
+                            "timeMin": time_min,
+                            "timeMax": time_max,
+                            "singleEvents": "true",
+                            "orderBy": "startTime",
+                            "maxResults": max_results,
+                        },
+                        headers={"Authorization": f"Bearer {bearer_token}"},
+                    )
+                    if resp.status_code == 200:
+                        for idx, item in enumerate(resp.json().get("items", [])):
+                            start_raw = item.get("start", {}).get("dateTime") or item.get("start", {}).get("date") or now_utc.isoformat()
+                            try:
+                                dt = datetime.fromisoformat(start_raw.replace("Z", "+00:00"))
+                                disp = dt.strftime("%I:%M %p")
+                            except Exception:
+                                disp = start_raw
+                            live_events.append({
+                                "id": item.get("id") or f"gcal_live_{idx}",
+                                "user_email": clean_email,
+                                "title": item.get("summary") or "Untitled Google Calendar Event",
+                                "subtitle": f"Google Calendar ({clean_email})",
+                                "start_time": start_raw,
+                                "start_time_display": disp,
+                                "meet_url": item.get("hangoutLink") or item.get("htmlLink") or "https://meet.google.com/abc-defg-hij",
+                                "status": "scheduled",
+                                "badge": "Google Calendar Live",
+                            })
+                        source_mode = "google-calendar-oauth"
+            except Exception as e:
+                logger.warning(f"[GoogleCalendarMCP] Live OAuth fetch failed: {e}")
+
+        # Tier 2: Local OAuth credentials.json + token.json
+        if not oauth_connected and self.token_path.exists() and self.credentials_path.exists():
+            oauth_connected = True
+            try:
+                from google.oauth2.credentials import Credentials
+                from googleapiclient.discovery import build
+                creds = Credentials.from_authorized_user_file(str(self.token_path))
+                service = build("calendar", "v3", credentials=creds)
+                now_utc = datetime.now(timezone.utc)
+                res = service.events().list(
+                    calendarId="primary",
+                    timeMin=now_utc.isoformat(),
+                    maxResults=max_results,
+                    singleEvents=True,
+                    orderBy="startTime",
+                ).execute()
+                for idx, item in enumerate(res.get("items", [])):
+                    start_raw = item.get("start", {}).get("dateTime") or item.get("start", {}).get("date") or now_utc.isoformat()
+                    live_events.append({
+                        "id": item.get("id") or f"gcal_api_{idx}",
+                        "user_email": clean_email,
+                        "title": item.get("summary") or "Google Calendar Event",
+                        "subtitle": f"Google Calendar ({clean_email})",
+                        "start_time": start_raw,
+                        "start_time_display": start_raw[:16].replace("T", " "),
+                        "meet_url": item.get("hangoutLink") or item.get("htmlLink") or "https://meet.google.com/abc-defg-hij",
+                        "status": "scheduled",
+                        "badge": "Google Calendar Live",
+                    })
+                source_mode = "google-calendar-oauth"
+            except Exception as e:
+                logger.warning(f"[GoogleCalendarMCP] Local OAuth fetch failed: {e}")
+
+        # Tier 3: Public Google Calendar ICS feed (if user made their calendar public)
+        if not oauth_connected and not live_events:
+            try:
+                ics_url = f"https://calendar.google.com/calendar/ical/{quote(clean_email, safe='')}/public/basic.ics"
+                async with httpx.AsyncClient(timeout=2.0, follow_redirects=True) as client:
+                    ics_resp = await client.get(ics_url)
+                    if ics_resp.status_code == 200 and "BEGIN:VEVENT" in ics_resp.text:
+                        blocks = ics_resp.text.split("BEGIN:VEVENT")[1:]
+                        now_utc = datetime.now(timezone.utc)
+                        for idx, blk in enumerate(blocks[:max_results]):
+                            end_split = blk.split("END:VEVENT")[0]
+                            sum_m = re.search(r"SUMMARY[^:]*:(.+)", end_split)
+                            dt_m = re.search(r"DTSTART[^:]*:(\d{8}(?:T\d{6}Z?)?)", end_split)
+                            loc_m = re.search(r"LOCATION[^:]*:(.+)", end_split)
+                            summary_txt = (sum_m.group(1).strip() if sum_m else "Public Calendar Event")
+                            dt_raw = dt_m.group(1).strip() if dt_m else ""
+                            iso_str = now_utc.isoformat()
+                            disp_str = dt_raw or "Scheduled"
+                            if dt_raw:
+                                try:
+                                    if "T" in dt_raw:
+                                        parsed_dt = datetime.strptime(dt_raw.rstrip("Z"), "%Y%m%dT%H%M%S").replace(tzinfo=timezone.utc)
+                                        if parsed_dt < now_utc - timedelta(hours=1):
+                                            continue
+                                        iso_str = parsed_dt.isoformat()
+                                        disp_str = parsed_dt.astimezone().strftime("%b %d, %I:%M %p")
+                                except Exception:
+                                    pass
+                            live_events.append({
+                                "id": f"ics_{idx}_{clean_email}",
+                                "user_email": clean_email,
+                                "title": summary_txt,
+                                "subtitle": f"Public Google Calendar ({clean_email})",
+                                "start_time": iso_str,
+                                "start_time_display": disp_str,
+                                "meet_url": (loc_m.group(1).strip() if loc_m and "http" in loc_m.group(1) else "https://meet.google.com/abc-defg-hij"),
+                                "status": "scheduled",
+                                "badge": "Google Calendar Public",
+                            })
+                        if live_events:
+                            source_mode = "google-calendar-public-ics"
+            except Exception:
+                pass
+
+        # Tier 4: Also include actual events created for this exact Gmail user in System One session (never fake events!)
+        try:
+            from ..plugins.calendar_plugin import calendar_plugin
+            for ce in calendar_plugin.cached_events:
+                if (ce.get("user_email") or "").strip().lower() == clean_email.lower():
+                    if not any(existing.get("id") == ce.get("id") for existing in live_events):
+                        live_events.append(ce)
+                        if source_mode == "google-calendar-empty":
+                            source_mode = "google-calendar-mcp-session"
+        except Exception:
+            pass
+
         return {
             "status": "success",
             "mcp_server": "google-calendar-mcp",
-            "user_email": user_email,
-            "events_count": len(events),
-            "events": events[:max_results],
+            "source": source_mode,
+            "oauth_connected": oauth_connected,
+            "user_email": clean_email,
+            "events_count": len(live_events[:max_results]),
+            "events": live_events[:max_results],
+            "message": (
+                f"Found {len(live_events[:max_results])} event(s) for {clean_email}."
+                if live_events
+                else (
+                    f"No upcoming events found in Google Calendar for {clean_email}."
+                    if oauth_connected
+                    else f"No events found for {clean_email} (Google OAuth not linked yet — link OAuth token or create an event below)."
+                )
+            ),
         }
 
     async def _create_calendar_event(

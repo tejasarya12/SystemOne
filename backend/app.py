@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import sys
 import time
 import psutil
@@ -91,9 +92,11 @@ class CommandQueueManager:
     def __init__(self):
         self._queue: asyncio.Queue = asyncio.Queue()
         self.active_task: Optional[Dict[str, Any]] = None
+        self.active_agent_id: Optional[str] = None
         self.pending_tasks: List[Dict[str, Any]] = []
         self._seq: int = 0
         self._worker_task: Optional[asyncio.Task] = None
+        self._active_exec_task: Optional[asyncio.Task] = None
 
     @staticmethod
     def _public_view(item: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
@@ -148,12 +151,47 @@ class CommandQueueManager:
             self._worker_task = asyncio.create_task(self._worker_loop(dispatch_fn, fix_fn))
 
     async def stop(self):
+        if self._active_exec_task and not self._active_exec_task.done():
+            self._active_exec_task.cancel()
         if self._worker_task:
             self._worker_task.cancel()
             try:
                 await self._worker_task
             except asyncio.CancelledError:
                 pass
+
+    async def terminate_agent_task(self, agent_id: str) -> bool:
+        cancelled_active = False
+        # Remove any pending queued fix_code tasks if stopping Code Fix Agent
+        if agent_id == "agent_code_fix":
+            before = len(self.pending_tasks)
+            self.pending_tasks = [t for t in self.pending_tasks if t.get("kind") != "fix_code"]
+            if len(self.pending_tasks) != before:
+                cancelled_active = True
+
+        agent_obj = agent_registry.get_agent(agent_id)
+        is_buffering_agent = agent_obj is not None and agent_obj.status == "buffering"
+        if (
+            self._active_exec_task
+            and not self._active_exec_task.done()
+            and (self.active_agent_id == agent_id or is_buffering_agent or not self.active_agent_id)
+        ):
+            if self.active_task:
+                self.active_task["cancelled"] = True
+            task_to_cancel = self._active_exec_task
+            self.active_task = None
+            self.active_agent_id = None
+            await self.broadcast_state()
+            await generator_plugin.abort_active()
+            task_to_cancel.cancel()
+            try:
+                await asyncio.wait_for(asyncio.shield(task_to_cancel), timeout=0.3)
+            except (asyncio.CancelledError, asyncio.TimeoutError, Exception):
+                pass
+            cancelled_active = True
+        else:
+            await self.broadcast_state()
+        return cancelled_active
 
     async def _worker_loop(self, dispatch_fn, fix_fn):
         while True:
@@ -164,18 +202,29 @@ class CommandQueueManager:
                 self.pending_tasks = [t for t in self.pending_tasks if t["task_id"] != item["task_id"]]
                 item["status"] = "running"
                 self.active_task = item
+                self.active_agent_id = "agent_code_fix" if item["kind"] == "fix_code" else None
                 await self.broadcast_state()
 
                 if item["kind"] == "command":
-                    await dispatch_fn(
-                        item["payload"].get("prompt", ""),
-                        selected_elements=item["payload"].get("selected", []),
-                        websocket=None,
+                    self._active_exec_task = asyncio.create_task(
+                        dispatch_fn(
+                            item["payload"].get("prompt", ""),
+                            selected_elements=item["payload"].get("selected", []),
+                            active_code=item["payload"].get("active_code"),
+                            websocket=None,
+                        )
                     )
+                    await self._active_exec_task
                 elif item["kind"] == "fix_code":
-                    await fix_fn(item["payload"])
+                    self._active_exec_task = asyncio.create_task(fix_fn(item["payload"]))
+                    await self._active_exec_task
             except asyncio.CancelledError:
-                break
+                if self._worker_task and self._worker_task.cancelled():
+                    break
+                logger.info(f"[CommandQueue] Task {item.get('task_id')} stopped by user.")
+                agent_registry.update_agent_status("agent_ceo", "idle", message="Ready")
+                await ws_manager.broadcast({"type": "agent_connector", "from_id": "agent_ceo", "to_id": "", "active": False})
+                await ws_manager.broadcast({"type": "agent_hierarchy_update", "event": "ceo_idle", "agents": agent_registry.list_agents()})
             except Exception as ex:
                 logger.error(f"[CommandQueue] Error executing {item.get('task_id')}: {ex}")
                 await ws_manager.broadcast({
@@ -184,12 +233,41 @@ class CommandQueueManager:
                     "message": f"⚠ Task error: {ex}",
                 })
             finally:
-                self.active_task = None
+                if self.active_task is item:
+                    self.active_task = None
+                    self.active_agent_id = None
+                self._active_exec_task = None
                 await self.broadcast_state()
                 self._queue.task_done()
 
 
 command_queue = CommandQueueManager()
+
+
+def schedule_worker_reset(agent_id: str, delay_seconds: float = 5.0):
+    """Automatically returns a completed coworker card back to its original idle design after delay."""
+    if not agent_id or agent_id == "agent_ceo":
+        return
+
+    async def _reset():
+        await asyncio.sleep(delay_seconds)
+        agent = agent_registry.get_agent(agent_id)
+        if agent and agent.status == "completed":
+            agent_registry.update_agent_status(
+                agent_id,
+                "idle",
+                message="Ready",
+                skill_step=None,
+                clear_output=True,
+            )
+            await ws_manager.broadcast({
+                "type": "agent_hierarchy_update",
+                "event": "worker_idle",
+                "agent_id": agent_id,
+                "agents": agent_registry.list_agents(),
+            })
+
+    asyncio.create_task(_reset())
 
 
 @asynccontextmanager
@@ -468,6 +546,20 @@ class OAuthTokenRequest(BaseModel):
     token: str
 
 
+class CreateCalendarEventRequest(BaseModel):
+    user_email: str
+    title: str = "Scheduled Meeting"
+    delay_seconds: int = 65
+    start_time: Optional[str] = None
+    meet_url: Optional[str] = "https://meet.google.com/abc-defg-hij"
+
+
+@app.post("/api/calendar/create")
+async def api_create_calendar_event(req: CreateCalendarEventRequest):
+    stored = await _process_create_calendar_event(req.model_dump())
+    return {"status": "created", "event": stored}
+
+
 @app.post("/api/calendar/oauth-token")
 async def save_calendar_oauth_token(req: OAuthTokenRequest):
     gcal = mcp_manager.connectors.get("google-calendar-mcp")
@@ -493,10 +585,23 @@ async def get_journal_entries():
     return {"entries": action_journal.get_recent_entries(30)}
 
 
-async def dispatch_command(prompt: str, selected_elements: Optional[List[Dict[str, Any]]] = None, websocket: Optional[WebSocket] = None):
+async def dispatch_command(
+    prompt: str,
+    selected_elements: Optional[List[Dict[str, Any]]] = None,
+    active_code: Optional[str] = None,
+    websocket: Optional[WebSocket] = None,
+):
     selected_elements = selected_elements or []
+    assigned_agent_id: Optional[str] = None
+    active_item = command_queue.active_task
 
     async def emit(msg: Dict[str, Any]):
+        if active_item and active_item.get("cancelled"):
+            raise asyncio.CancelledError()
+        if assigned_agent_id:
+            curr_agent = agent_registry.get_agent(assigned_agent_id)
+            if curr_agent is None or curr_agent.status == "stopped":
+                raise asyncio.CancelledError()
         if websocket:
             await websocket.send_text(json.dumps(msg))
         else:
@@ -514,6 +619,8 @@ async def dispatch_command(prompt: str, selected_elements: Optional[List[Dict[st
     worker = classification["worker"]
     lat_ms = classification["latency_ms"]
     target_agent_id = classification.get("target_agent_id", "agent_ceo")
+    assigned_agent_id = target_agent_id
+    command_queue.active_agent_id = target_agent_id
     skill_id = classification.get("skill_id", "")
     reasoning = classification.get("decision_reasoning", f"Delegating to {worker}")
 
@@ -642,21 +749,7 @@ async def dispatch_command(prompt: str, selected_elements: Optional[List[Dict[st
             "label": "✦ CEO Agent: Drawing Diagram...",
         })
 
-        async def emit_partial_diagram(partial_mermaid: str, step_num: int):
-            await emit({
-                "type": "diagram_partial",
-                "diagramId": diagram_id,
-                "mermaid": partial_mermaid,
-                "step": step_num,
-                "target_coords": {"x": target_x, "y": target_y},
-            })
-            await emit({
-                "type": "status",
-                "stage": "executing",
-                "message": f"✏️ Diagram Architect: Drawing part #{step_num} live...",
-            })
-
-        diag = await generator_plugin.generate_mermaid(prompt, on_partial=emit_partial_diagram)
+        diag = await generator_plugin.generate_mermaid(prompt, on_partial=None)
         await emit({
             "type": "diagram_generated",
             "diagramId": diagram_id,
@@ -688,10 +781,16 @@ async def dispatch_command(prompt: str, selected_elements: Optional[List[Dict[st
         })
 
     elif intent == "calendar_create":
+        cleaned_title = re.sub(
+            r"\b(?:put|add|create|book|schedule)\s+(?:a|an|new)?\s*(?:event|meeting|reminder|calendar)\b",
+            "",
+            prompt,
+            flags=re.IGNORECASE,
+        ).strip(" :,-") or "Team Meeting"
         await emit({
             "type": "calendar_create_prompt",
             "raw_prompt": prompt,
-            "suggested_title": prompt.replace("put an event", "").replace("add event", "").replace("schedule", "").strip(" :,-") or "Team Meeting",
+            "suggested_title": cleaned_title,
         })
         agent_registry.update_agent_status(
             target_agent_id,
@@ -812,10 +911,11 @@ async def dispatch_command(prompt: str, selected_elements: Optional[List[Dict[st
             code_text = sel.get("text") or sel.get("customData", {}).get("code") or sel.get("label") or prompt
             card_id = sel.get("customData", {}).get("cardId") or sel.get("id", "card_c_1")
 
-        # If user issued a natural-language /fix command rather than pasting C code directly, use active card's code
+        # If user issued a natural-language fix command rather than pasting C code directly, use live editor code first
         if "int " not in code_text and "malloc" not in code_text and "(" not in code_text:
-            code_text = KNOWN_C_CARDS.get(card_id, DEFAULT_C_CARD_SNIPPET)
+            code_text = (active_code if active_code is not None and active_code.strip() else None) or KNOWN_C_CARDS.get(card_id, DEFAULT_C_CARD_SNIPPET)
 
+        await emit({"type": "code_fix_started", "cardId": card_id})
         await emit({
             "type": "cursor_move",
             "target": {"x": 60, "y": 475},
@@ -911,15 +1011,7 @@ async def dispatch_command(prompt: str, selected_elements: Optional[List[Dict[st
             })
     else:
         diagram_id = f"diag_{int(time.time() * 1000)}"
-        async def emit_general_partial(partial_mermaid: str, step_num: int):
-            await emit({
-                "type": "diagram_partial",
-                "diagramId": diagram_id,
-                "mermaid": partial_mermaid,
-                "step": step_num,
-                "target_coords": {"x": 640, "y": 475},
-            })
-        diag = await generator_plugin.generate_mermaid(prompt, on_partial=emit_general_partial)
+        diag = await generator_plugin.generate_mermaid(prompt, on_partial=None)
         await emit({
             "type": "diagram_generated",
             "diagramId": diagram_id,
@@ -947,9 +1039,17 @@ async def dispatch_command(prompt: str, selected_elements: Optional[List[Dict[st
             "pillColor": "green",
         })
 
-    # Reset CEO to idle after brief pause
-    await asyncio.sleep(1.2)
+    # Reset CEO to idle after brief pause and revert completed worker back to original design after 5s
+    if target_agent_id and target_agent_id != "agent_ceo":
+        schedule_worker_reset(target_agent_id, delay_seconds=5.0)
+    await asyncio.sleep(0.8)
     agent_registry.update_agent_status("agent_ceo", "idle", message="Ready")
+    await emit({
+        "type": "agent_connector",
+        "from_id": "agent_ceo",
+        "to_id": "",
+        "active": False,
+    })
     await emit({
         "type": "agent_hierarchy_update",
         "event": "ceo_idle",
@@ -958,7 +1058,8 @@ async def dispatch_command(prompt: str, selected_elements: Optional[List[Dict[st
 
 
 async def execute_fix_code(data: Dict[str, Any]):
-    code = data.get("code", "") or KNOWN_C_CARDS.get("card_c_1", DEFAULT_C_CARD_SNIPPET)
+    raw_code = data.get("code")
+    code = raw_code if raw_code is not None else KNOWN_C_CARDS.get("card_c_1", DEFAULT_C_CARD_SNIPPET)
     card_id = data.get("cardId", "card_c_1")
     defect = data.get("defect", "auto")
     card_coords = data.get("coords", {"x": 60, "y": 475})
@@ -1003,6 +1104,13 @@ async def execute_fix_code(data: Dict[str, Any]):
         output={"summary": fixed["summary"], "type": "code", "details": fixed["repaired_code"]},
     )
     agent_registry.update_agent_status("agent_ceo", "idle", message="Ready")
+    schedule_worker_reset("agent_code_fix", delay_seconds=5.0)
+    await ws_manager.broadcast({
+        "type": "agent_connector",
+        "from_id": "agent_ceo",
+        "to_id": "",
+        "active": False,
+    })
     await ws_manager.broadcast({
         "type": "agent_hierarchy_update",
         "event": "ceo_idle",
@@ -1014,6 +1122,97 @@ async def execute_fix_code(data: Dict[str, Any]):
         "message": f"✓ {fixed['summary']}",
         "pillColor": "green",
     })
+
+
+async def _process_create_calendar_event(data: Dict[str, Any]) -> Dict[str, Any]:
+    user_email = data.get("user_email", "developer@gmail.com")
+    title = data.get("title", "Scheduled Meeting")
+    delay_seconds = int(data.get("delay_seconds", 65))
+    start_time_iso = data.get("start_time")
+    meet_url = data.get("meet_url") or "https://meet.google.com/abc-defg-hij"
+
+    target_epoch = time.time() + max(5, delay_seconds)
+    if start_time_iso:
+        try:
+            from datetime import datetime
+            parsed_dt = datetime.fromisoformat(start_time_iso.replace("Z", "+00:00"))
+            target_epoch = parsed_dt.timestamp()
+        except Exception:
+            pass
+
+    from datetime import datetime
+    resolved_start_iso = datetime.fromtimestamp(target_epoch).astimezone().isoformat()
+
+    mcp_res = await mcp_manager.call_tool(
+        "google-calendar-mcp",
+        "create_calendar_event",
+        {
+            "user_email": user_email,
+            "summary": title,
+            "start_time": resolved_start_iso,
+            "meet_url": meet_url,
+        },
+    )
+    created_evt = mcp_res.get("event", {})
+    display_time = datetime.fromtimestamp(target_epoch).strftime("%I:%M %p")
+    stored_evt = calendar_plugin.add_custom_event({
+        "id": created_evt.get("id"),
+        "title": title,
+        "subtitle": f"Gmail: {user_email}",
+        "user_email": user_email,
+        "start_time_display": f"{display_time} (Auto-prompt at T-60s)",
+        "target_epoch": target_epoch,
+        "meet_url": created_evt.get("meet_url", meet_url),
+    })
+    stored_evt["google_calendar_url"] = mcp_res.get("google_calendar_url")
+    stored_evt["oauth_connected"] = mcp_res.get("oauth_connected", False)
+    stored_evt["attached_via"] = mcp_res.get("attached_via", "google-calendar-template-link")
+
+    oauth_ok = mcp_res.get("oauth_connected", False)
+    sync_label = "Synced directly to Google Calendar API" if oauth_ok else "Staged locally (click Save to Google Calendar to sync app without OAuth)"
+
+    agent_registry.update_agent_status(
+        "agent_calendar",
+        "completed",
+        message=f"✓ {title} ({user_email}): {sync_label}",
+        output={
+            "summary": f"{title} -> {user_email}",
+            "type": "calendar",
+            "details": f"Method: {stored_evt['attached_via']}\nLink: {stored_evt['meet_url']}",
+        },
+    )
+    agent_registry.update_agent_status("agent_ceo", "idle", message="Ready")
+    schedule_worker_reset("agent_calendar", delay_seconds=5.0)
+
+    await ws_manager.broadcast({
+        "type": "calendar_event_added",
+        "event": stored_evt,
+        "attached_via": stored_evt["attached_via"],
+        "oauth_connected": oauth_ok,
+        "google_calendar_url": mcp_res.get("google_calendar_url"),
+    })
+    await ws_manager.broadcast({
+        "type": "timeline_rendered",
+        "events": calendar_plugin.cached_events,
+    })
+    await ws_manager.broadcast({
+        "type": "agent_connector",
+        "from_id": "agent_ceo",
+        "to_id": "",
+        "active": False,
+    })
+    await ws_manager.broadcast({
+        "type": "agent_hierarchy_update",
+        "event": "ceo_idle",
+        "agents": agent_registry.list_agents(),
+    })
+    await ws_manager.broadcast({
+        "type": "status",
+        "stage": "completed",
+        "message": f"✓ {title} scheduled ({sync_label})",
+        "pillColor": "green",
+    })
+    return stored_evt
 
 
 @app.websocket("/ws")
@@ -1069,12 +1268,40 @@ async def websocket_endpoint(websocket: WebSocket):
                     "agents": agent_registry.list_agents(),
                 }))
 
+            elif msg_type == "create_skill":
+                skill_name = data.get("name", "").strip()
+                skill_content = data.get("content", "").strip()
+                skill_desc = data.get("description", "").strip()
+                if skill_name and skill_content:
+                    created_sk = skills_registry.register_pasted_skill(skill_name, skill_content, skill_desc)
+                    await ws_manager.broadcast({
+                        "type": "skills_list",
+                        "skills": skills_registry.list_skills(),
+                    })
+                    await websocket.send_text(json.dumps({
+                        "type": "status",
+                        "stage": "completed",
+                        "message": f"✓ Created custom skill '{created_sk.name}'",
+                        "pillColor": "green",
+                    }))
+
             elif msg_type == "create_agent":
                 name = data.get("name", "Custom Agent")
                 role = data.get("role", "Specialized Agent")
                 model = data.get("model", "qwen2.5-coder:7b")
-                skills = data.get("skills", [])
+                skills = list(data.get("skills", []) or [])
                 color = data.get("color_theme", "emerald")
+                custom_sk = data.get("custom_skill")
+                if isinstance(custom_sk, dict) and custom_sk.get("name") and custom_sk.get("content"):
+                    new_sk = skills_registry.register_pasted_skill(
+                        custom_sk["name"], custom_sk["content"], custom_sk.get("description", "")
+                    )
+                    if new_sk.skill_id not in skills:
+                        skills.append(new_sk.skill_id)
+                    await ws_manager.broadcast({
+                        "type": "skills_list",
+                        "skills": skills_registry.list_skills(),
+                    })
                 new_a = agent_registry.create_custom_agent(name, role, model, skills, color)
                 await ws_manager.broadcast({
                     "type": "agents_list",
@@ -1086,6 +1313,49 @@ async def websocket_endpoint(websocket: WebSocket):
                     "message": f"✓ Created new agent '{name}' (Model: {model})",
                     "pillColor": "green",
                 }))
+
+            elif msg_type in ("terminate_agent", "cancel_fix_code"):
+                agent_id = "agent_code_fix" if msg_type == "cancel_fix_code" else data.get("agentId")
+                if agent_id:
+                    await command_queue.terminate_agent_task(agent_id)
+                    stopped_agent = agent_registry.stop_agent_task(agent_id)
+                    agent_registry.update_agent_status("agent_ceo", "idle", message="Ready")
+                    await ws_manager.broadcast({
+                        "type": "cursor_move",
+                        "visible": False,
+                        "target": {"x": 0, "y": 0},
+                        "label": "",
+                    })
+                    await ws_manager.broadcast({
+                        "type": "agent_connector",
+                        "from_id": "agent_ceo",
+                        "to_id": "",
+                        "active": False,
+                    })
+                    await ws_manager.broadcast({
+                        "type": "agents_list",
+                        "agents": agent_registry.list_agents(),
+                    })
+                    if agent_id == "agent_code_fix":
+                        await ws_manager.broadcast({
+                            "type": "code_fix_stopped",
+                            "cardId": data.get("cardId", "card_c_1"),
+                        })
+                    if stopped_agent:
+                        clean_name = re.sub(r"^[^\w\s]+\s*", "", stopped_agent.name).strip() or stopped_agent.name
+                        stop_msg = f"⛔ {clean_name} coworker was stopped"
+                        await ws_manager.broadcast({
+                            "type": "agent_terminated",
+                            "agent_id": agent_id,
+                            "agent_name": clean_name,
+                            "message": stop_msg,
+                        })
+                        await ws_manager.broadcast({
+                            "type": "status",
+                            "stage": "error",
+                            "message": stop_msg,
+                            "pillColor": "red",
+                        })
 
             elif msg_type == "attach_skill":
                 agent_id = data.get("agentId")
@@ -1138,95 +1408,39 @@ async def websocket_endpoint(websocket: WebSocket):
                     }))
 
             elif msg_type == "create_calendar_event_mcp":
-                user_email = data.get("user_email", "developer@gmail.com")
-                title = data.get("title", "Scheduled Meeting")
-                delay_seconds = int(data.get("delay_seconds", 65))
-                start_time_iso = data.get("start_time")
-                meet_url = data.get("meet_url") or "https://meet.google.com/abc-defg-hij"
+                await _process_create_calendar_event(data)
 
-                target_epoch = time.time() + max(5, delay_seconds)
-                if start_time_iso:
-                    try:
-                        from datetime import datetime
-                        parsed_dt = datetime.fromisoformat(start_time_iso)
-                        target_epoch = parsed_dt.timestamp()
-                    except Exception:
-                        pass
-
-                from datetime import datetime
-                resolved_start_iso = datetime.fromtimestamp(target_epoch).astimezone().isoformat()
-
-                # Call Google Calendar MCP Server
-                mcp_res = await mcp_manager.call_tool(
-                    "google-calendar-mcp",
-                    "create_calendar_event",
-                    {
-                        "user_email": user_email,
-                        "summary": title,
-                        "start_time": resolved_start_iso,
-                        "meet_url": meet_url,
-                    },
-                )
-                created_evt = mcp_res.get("event", {})
-                display_time = datetime.fromtimestamp(target_epoch).strftime("%I:%M %p")
-                stored_evt = calendar_plugin.add_custom_event({
-                    "id": created_evt.get("id"),
-                    "title": title,
-                    "subtitle": f"Gmail: {user_email}",
-                    "user_email": user_email,
-                    "start_time_display": f"{display_time} (Auto-prompt at T-60s)",
-                    "target_epoch": target_epoch,
-                    "meet_url": created_evt.get("meet_url", meet_url),
-                })
-                stored_evt["google_calendar_url"] = mcp_res.get("google_calendar_url")
-                stored_evt["oauth_connected"] = mcp_res.get("oauth_connected", False)
-                stored_evt["attached_via"] = mcp_res.get("attached_via", "google-calendar-template-link")
-
-                oauth_ok = mcp_res.get("oauth_connected", False)
-                sync_label = "Synced directly to Google Calendar API" if oauth_ok else "Staged locally (click Save to Google Calendar to sync app without OAuth)"
-
-                agent_registry.update_agent_status(
-                    "agent_calendar",
-                    "completed",
-                    message=f"✓ {title} ({user_email}): {sync_label}",
-                    output={
-                        "summary": f"{title} -> {user_email}",
-                        "type": "calendar",
-                        "details": f"Method: {stored_evt['attached_via']}\nLink: {stored_evt['meet_url']}",
-                    },
-                )
+            elif msg_type == "cancel_calendar_create":
+                agent_registry.update_agent_status("agent_calendar", "idle", message="Ready", clear_output=True)
                 agent_registry.update_agent_status("agent_ceo", "idle", message="Ready")
-
                 await ws_manager.broadcast({
-                    "type": "calendar_event_added",
-                    "event": stored_evt,
-                    "attached_via": stored_evt["attached_via"],
-                    "oauth_connected": oauth_ok,
-                    "google_calendar_url": mcp_res.get("google_calendar_url"),
-                })
-                await ws_manager.broadcast({
-                    "type": "timeline_rendered",
-                    "events": calendar_plugin.cached_events,
+                    "type": "agent_connector",
+                    "from_id": "agent_ceo",
+                    "to_id": "",
+                    "active": False,
                 })
                 await ws_manager.broadcast({
                     "type": "agent_hierarchy_update",
                     "event": "ceo_idle",
                     "agents": agent_registry.list_agents(),
                 })
-                await ws_manager.broadcast({
-                    "type": "status",
-                    "stage": "completed",
-                    "message": f"✓ {title} scheduled ({sync_label})",
-                    "pillColor": "green",
-                })
 
             elif msg_type == "command":
                 prompt = data.get("prompt", "")
                 selected = data.get("selectedElements", [])
+                active_code = data.get("activeCode")
+                if isinstance(active_code, str) and active_code.strip():
+                    KNOWN_C_CARDS["card_c_1"] = active_code
                 if prompt.strip():
-                    _, was_busy = await command_queue.enqueue("command", prompt, {"prompt": prompt, "selected": selected})
-                    if was_busy:
-                        logger.info(f"[CommandQueue] Queued prompt while busy: '{prompt[:60]}'")
+                    sub_prompts = decision_plugin.split_compound_prompt(prompt)
+                    for sub_p in sub_prompts:
+                        _, was_busy = await command_queue.enqueue(
+                            "command",
+                            sub_p,
+                            {"prompt": sub_p, "selected": selected, "active_code": active_code},
+                        )
+                        if was_busy:
+                            logger.info(f"[CommandQueue] Queued prompt while busy: '{sub_p[:60]}'")
 
             elif msg_type == "cancel_queued_task":
                 task_id = data.get("taskId", "")
@@ -1291,6 +1505,13 @@ async def websocket_endpoint(websocket: WebSocket):
                         output={"summary": staged["summary"], "type": "calendar", "details": f"Staged {len(staged['staged_tabs'])} workspace tabs under TabBudgetSemaphore(3)"},
                     )
                     agent_registry.update_agent_status("agent_ceo", "idle", message="Ready")
+                    schedule_worker_reset("agent_calendar", delay_seconds=5.0)
+                    await ws_manager.broadcast({
+                        "type": "agent_connector",
+                        "from_id": "agent_ceo",
+                        "to_id": "",
+                        "active": False,
+                    })
                     await websocket.send_text(json.dumps({
                         "type": "agent_hierarchy_update",
                         "event": "ceo_idle",

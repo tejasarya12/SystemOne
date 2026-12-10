@@ -202,5 +202,63 @@ class SkillsRegistry:
         self.skills[skill_id] = skill
         return skill
 
+    def register_pasted_skill(self, name: str, content: str, description: str = "") -> AgentSkill:
+        clean_name = name.strip() or f"Custom Skill {len(self.skills) + 1}"
+        base_slug = re.sub(r"[^a-z0-9]+", "-", clean_name.lower()).strip("-") or f"custom-skill-{len(self.skills) + 1}"
+        skill_id = base_slug
+        suffix = 2
+        while skill_id in self.skills:
+            skill_id = f"{base_slug}-{suffix}"
+            suffix += 1
+
+        raw_content = content.strip()
+        parsed = self._parse_skill_md(skill_id, raw_content) if raw_content.startswith("---") else None
+        if parsed:
+            parsed.name = clean_name
+            skill = parsed
+        else:
+            lines = [ln.strip() for ln in raw_content.splitlines() if ln.strip() and not ln.strip().startswith("#")]
+            steps: List[str] = []
+            for ln in lines:
+                cleaned = re.sub(r"^(?:[-*]|\d+[.)])\s*", "", ln).strip()
+                if cleaned:
+                    steps.append(cleaned[:140])
+                if len(steps) >= 8:
+                    break
+            if not steps:
+                steps = ["Follow custom pasted skill instructions strictly."]
+            resolved_desc = description.strip() or (steps[0][:120] if steps else f"Custom skill: {clean_name}")
+            skill = AgentSkill(
+                skill_id=skill_id,
+                name=clean_name,
+                description=resolved_desc,
+                version="1.0.0",
+                tools=["qwen2.5-coder:7b"],
+                steps=steps,
+                instructions=raw_content,
+            )
+
+        self.skills[skill_id] = skill
+        try:
+            skill_dir = self.skills_dir / skill_id
+            skill_dir.mkdir(parents=True, exist_ok=True)
+            steps_yaml = "\n".join([f"  {i + 1}: {s.replace(chr(10), ' ')}" for i, s in enumerate(skill.steps)])
+            md_body = (
+                "---\n"
+                f"name: {skill.name}\n"
+                f"description: {skill.description}\n"
+                f"version: {skill.version}\n"
+                "steps:\n"
+                f"{steps_yaml}\n"
+                "---\n\n"
+                f"{skill.instructions}\n"
+            )
+            (skill_dir / "SKILL.md").write_text(md_body, encoding="utf-8")
+        except Exception as e:
+            logger.warning(f"[SkillsRegistry] Could not persist custom skill '{skill_id}': {e}")
+
+        logger.info(f"[SkillsRegistry] Registered custom pasted skill '{skill_id}': {skill.name}")
+        return skill
+
 
 skills_registry = SkillsRegistry()

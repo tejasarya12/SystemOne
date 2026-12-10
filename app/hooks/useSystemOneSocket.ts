@@ -71,7 +71,7 @@ export interface AgentData {
     description: string;
     steps: string[];
   }>;
-  status: 'idle' | 'decision' | 'buffering' | 'completed';
+  status: 'idle' | 'decision' | 'buffering' | 'completed' | 'stopped';
   last_status_message: string;
   active_skill_step?: string | null;
   last_output?: {
@@ -156,6 +156,7 @@ export function useSystemOneSocket(url: string = 'ws://localhost:8000/ws') {
   });
   const [lastCalendarEventAdded, setLastCalendarEventAdded] = useState<any>(null);
   const [commandQueue, setCommandQueue] = useState<CommandQueueState>({ active: null, queued: [] });
+  const [terminatedMessage, setTerminatedMessage] = useState<{ agentName: string; message: string } | null>(null);
 
   const socketRef = useRef<WebSocket | null>(null);
   const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null);
@@ -166,6 +167,8 @@ export function useSystemOneSocket(url: string = 'ws://localhost:8000/ws') {
   const shapeStepCallbacks = useRef<Array<(data: any) => void>>([]);
   const codeGenCallbacks = useRef<Array<(data: any) => void>>([]);
   const codeFixCallbacks = useRef<Array<(data: any) => void>>([]);
+  const codeFixStartedCallbacks = useRef<Array<(data: any) => void>>([]);
+  const codeFixStoppedCallbacks = useRef<Array<(data: any) => void>>([]);
   const tabStagedCallbacks = useRef<Array<(data: any) => void>>([]);
   const deadlockCallbacks = useRef<Array<(data: any) => void>>([]);
   const rollbackCallbacks = useRef<Array<(data: any) => void>>([]);
@@ -210,7 +213,10 @@ export function useSystemOneSocket(url: string = 'ws://localhost:8000/ws') {
               break;
 
             case 'cursor_move':
-              if (data.target) {
+              if (data.visible === false) {
+                if (cursorTimeoutRef.current) clearTimeout(cursorTimeoutRef.current);
+                setAgentCursor((prev) => ({ ...prev, visible: false }));
+              } else if (data.target) {
                 if (cursorTimeoutRef.current) clearTimeout(cursorTimeoutRef.current);
                 setAgentCursor({
                   visible: true,
@@ -376,6 +382,30 @@ export function useSystemOneSocket(url: string = 'ws://localhost:8000/ws') {
               });
               break;
 
+            case 'code_fix_started':
+              codeFixStartedCallbacks.current.forEach((cb) => cb(data));
+              break;
+
+            case 'code_fix_stopped':
+              setCommandQueue((prev) => ({ ...prev, active: null }));
+              setActiveConnector(null);
+              codeFixStoppedCallbacks.current.forEach((cb) => cb(data));
+              break;
+
+            case 'agent_terminated':
+              setActiveConnector(null);
+              setCommandQueue((prev) => ({ ...prev, active: null }));
+              if (cursorTimeoutRef.current) clearTimeout(cursorTimeoutRef.current);
+              setAgentCursor((prev) => ({ ...prev, visible: false }));
+              if (data.agent_id === 'agent_code_fix') {
+                codeFixStoppedCallbacks.current.forEach((cb) => cb(data));
+              }
+              setTerminatedMessage({
+                agentName: data.agent_name || 'Coworker',
+                message: data.message || `${data.agent_name || 'Coworker'} coworker was stopped`,
+              });
+              break;
+
             default:
               break;
           }
@@ -408,13 +438,14 @@ export function useSystemOneSocket(url: string = 'ws://localhost:8000/ws') {
     };
   }, [connect]);
 
-  const sendCommand = useCallback((prompt: string, selectedElements: any[] = []) => {
+  const sendCommand = useCallback((prompt: string, selectedElements: any[] = [], activeCode?: string) => {
     if (socketRef.current && socketRef.current.readyState === WebSocket.OPEN) {
       socketRef.current.send(
         JSON.stringify({
           type: 'command',
           prompt,
           selectedElements,
+          activeCode,
         })
       );
     } else {
@@ -494,7 +525,14 @@ export function useSystemOneSocket(url: string = 'ws://localhost:8000/ws') {
   }, []);
 
   const createAgent = useCallback(
-    (name: string, role: string, model: string = 'qwen2.5-coder:7b', skills: string[] = [], colorTheme: string = 'emerald') => {
+    (
+      name: string,
+      role: string,
+      model: string = 'qwen2.5-coder:7b',
+      skills: string[] = [],
+      colorTheme: string = 'emerald',
+      customSkill?: { name: string; content: string }
+    ) => {
       if (socketRef.current && socketRef.current.readyState === WebSocket.OPEN) {
         socketRef.current.send(
           JSON.stringify({
@@ -504,12 +542,76 @@ export function useSystemOneSocket(url: string = 'ws://localhost:8000/ws') {
             model,
             skills,
             color_theme: colorTheme,
+            custom_skill: customSkill,
           })
         );
       }
     },
     []
   );
+
+  const createCustomSkill = useCallback((name: string, content: string, description: string = '') => {
+    if (socketRef.current && socketRef.current.readyState === WebSocket.OPEN) {
+      socketRef.current.send(
+        JSON.stringify({
+          type: 'create_skill',
+          name,
+          content,
+          description,
+        })
+      );
+    }
+  }, []);
+
+  const terminateAgent = useCallback((agentId: string) => {
+    setActiveConnector((prev) => (prev?.toId === agentId ? null : prev));
+    setCommandQueue((prev) => ({ ...prev, active: null }));
+    if (cursorTimeoutRef.current) clearTimeout(cursorTimeoutRef.current);
+    setAgentCursor((prev) => ({ ...prev, visible: false }));
+    if (agentId === 'agent_code_fix') {
+      codeFixStoppedCallbacks.current.forEach((cb) => cb({ agent_id: agentId }));
+    }
+    setAgents((prev) =>
+      prev.map((a) =>
+        a.id === agentId
+          ? {
+              ...a,
+              status: 'stopped',
+              last_status_message: '⛔ Coworker was stopped',
+              last_output: {
+                summary: 'Coworker was stopped',
+                type: 'stopped',
+                details: 'Active task cancelled by user. Coworker remains on canvas.',
+              },
+            }
+          : a
+      )
+    );
+    if (socketRef.current && socketRef.current.readyState === WebSocket.OPEN) {
+      socketRef.current.send(
+        JSON.stringify({
+          type: 'terminate_agent',
+          agentId,
+        })
+      );
+    }
+  }, []);
+
+  const cancelFixCode = useCallback(() => {
+    setCommandQueue((prev) => ({ ...prev, active: null }));
+    setActiveConnector(null);
+    if (cursorTimeoutRef.current) clearTimeout(cursorTimeoutRef.current);
+    setAgentCursor((prev) => ({ ...prev, visible: false }));
+    codeFixStoppedCallbacks.current.forEach((cb) => cb({ cardId: 'card_c_1' }));
+    if (socketRef.current && socketRef.current.readyState === WebSocket.OPEN) {
+      socketRef.current.send(
+        JSON.stringify({
+          type: 'cancel_fix_code',
+          cardId: 'card_c_1',
+        })
+      );
+    }
+  }, []);
 
   const attachSkill = useCallback((agentId: string, skillId: string) => {
     if (socketRef.current && socketRef.current.readyState === WebSocket.OPEN) {
@@ -533,11 +635,39 @@ export function useSystemOneSocket(url: string = 'ws://localhost:8000/ws') {
           arguments: args,
         })
       );
+    } else {
+      fetch('http://localhost:8000/api/mcp/call', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ connector, tool, arguments: args }),
+      })
+        .then((r) => r.json())
+        .then((res) => {
+          setLastMcpResult({
+            type: 'mcp_result',
+            connector,
+            tool,
+            result: res.result,
+            error: res.detail,
+          });
+        })
+        .catch((err) => {
+          setLastMcpResult({
+            type: 'mcp_result',
+            connector,
+            tool,
+            result: { error: String(err) },
+          });
+        });
     }
   }, []);
 
   const createCalendarEventMCP = useCallback(
     (payload: { user_email: string; title: string; delay_seconds: number; start_time?: string; meet_url: string }) => {
+      setStatus({
+        stage: 'executing',
+        message: `📅 Creating calendar event '${payload.title}' for ${payload.user_email}...`,
+      });
       if (socketRef.current && socketRef.current.readyState === WebSocket.OPEN) {
         socketRef.current.send(
           JSON.stringify({
@@ -545,10 +675,41 @@ export function useSystemOneSocket(url: string = 'ws://localhost:8000/ws') {
             ...payload,
           })
         );
+      } else {
+        fetch('http://localhost:8000/api/calendar/create', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        })
+          .then((r) => r.json())
+          .then((res) => {
+            if (res?.event) {
+              setTimelineEvents((prev) => [...prev, res.event]);
+              setLastCalendarEventAdded({ event: res.event, ...res.event });
+              setStatus({
+                stage: 'completed',
+                message: `✓ ${res.event.title} scheduled`,
+                pillColor: 'green',
+              });
+            }
+          })
+          .catch(() => {
+            setStatus({
+              stage: 'error',
+              message: '⚠ Could not reach backend — please ensure python app.py is running.',
+              pillColor: 'red',
+            });
+          });
       }
     },
     []
   );
+
+  const cancelCalendarCreate = useCallback(() => {
+    if (socketRef.current && socketRef.current.readyState === WebSocket.OPEN) {
+      socketRef.current.send(JSON.stringify({ type: 'cancel_calendar_create' }));
+    }
+  }, []);
 
   const setGoogleOAuthToken = useCallback((token: string) => {
     if (socketRef.current && socketRef.current.readyState === WebSocket.OPEN) {
@@ -607,6 +768,14 @@ export function useSystemOneSocket(url: string = 'ws://localhost:8000/ws') {
     codeFixCallbacks.current = [cb];
   }, []);
 
+  const onCodeFixStarted = useCallback((cb: (data: any) => void) => {
+    codeFixStartedCallbacks.current = [cb];
+  }, []);
+
+  const onCodeFixStopped = useCallback((cb: (data: any) => void) => {
+    codeFixStoppedCallbacks.current = [cb];
+  }, []);
+
   const onTabStaged = useCallback((cb: (data: any) => void) => {
     tabStagedCallbacks.current = [cb];
   }, []);
@@ -647,10 +816,16 @@ export function useSystemOneSocket(url: string = 'ws://localhost:8000/ws') {
     setMeetingLaunchPrompt,
     activeConnector,
     commandQueue,
+    terminatedMessage,
+    clearTerminatedMessage: () => setTerminatedMessage(null),
     createAgent,
+    createCustomSkill,
+    terminateAgent,
+    cancelFixCode,
     attachSkill,
     callMCP,
     createCalendarEventMCP,
+    cancelCalendarCreate,
     setGoogleOAuthToken,
     cancelQueuedTask,
     dismissMeetingPrompt,
@@ -666,6 +841,8 @@ export function useSystemOneSocket(url: string = 'ws://localhost:8000/ws') {
     onShapeStepDrawn,
     onCodeGenerated,
     onCodeFixed,
+    onCodeFixStarted,
+    onCodeFixStopped,
     onTabStaged,
     onDeadlockResolved,
     onRollbackCompleted,

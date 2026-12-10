@@ -529,10 +529,10 @@ const CustomToolbar: React.FC<CustomToolbarProps> = ({
     <>
       {/* Clean Vertical Right Toolbar - positioned cleanly below Top-Right KernelMonitor */}
       <div
-        className="!fixed !top-16 !right-4 !z-[1000] !max-h-[calc(100vh-5.5rem)] !overflow-y-auto"
+        className="!fixed !top-16 !right-4 !z-[1000] !max-h-[calc(100vh-5.5rem)] !overflow-y-auto hover-scrollbar"
         data-toolbar="main"
       >
-        <div className="!bg-white !border !border-gray-200/60 !rounded-2xl !shadow-sm !backdrop-blur-sm !px-1.5 !py-2">
+        <div className="squircle-card !rounded-[26px] !px-2 !py-2.5">
           <div className="!flex !flex-col !items-center !gap-1">
             
             {/* Lock Button */}
@@ -658,16 +658,16 @@ const CustomToolbar: React.FC<CustomToolbarProps> = ({
 
       {/* Clean App Title */}
       <div className="!fixed !top-4 !left-4 !z-[999]">
-        <div className="!flex !items-center !gap-2.5">
-          <div className="!w-8 !h-8 !bg-gradient-to-tr !from-purple-600 !to-indigo-500 !rounded-xl !flex !items-center !justify-center !shadow-md">
-            <Zap size={16} className="!text-white" />
+        <div className="squircle-pill !rounded-full !px-3.5 !py-1.5 !flex !items-center !gap-2.5">
+          <div className="w-8 h-8 mesh-gradient-tile !rounded-[12px] !flex !items-center !justify-center">
+            <Zap size={15} className="!text-[#F7F3EA]" />
           </div>
           <div className="!flex !flex-col">
             <div className="!flex !items-center !gap-1.5">
-              <span className="!font-bold !text-slate-900 !text-sm !tracking-tight">System One Mini OS</span>
-              <span className="!px-1.5 !py-0.2 !rounded-full !bg-purple-100 !text-purple-700 !text-[10px] !font-mono !font-semibold">sys1</span>
+              <span className="!font-display !font-semibold !text-[#0F172A] !text-[13.5px] !tracking-[-0.02em]">System One Mini OS</span>
+              <span className="!px-2 !py-0.5 !rounded-full !bg-[#E5EEFF] !text-[#0145F2] !text-[9.5px] !font-mono">sys1</span>
             </div>
-            <span className="!text-[10px] !text-slate-500 !font-mono -mt-0.5">Spatial Agent Canvas</span>
+            <span className="!text-[9.5px] !font-subheading !uppercase !tracking-[0.06em] !text-[#475569] -mt-0.5">Spatial Agent Canvas</span>
           </div>
         </div>
       </div>

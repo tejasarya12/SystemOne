@@ -8,6 +8,7 @@
     transform: translateX(-100%);
     opacity: 0;
   }
+
   to {
     transform: translateX(0);
     opacity: 1;
@@ -19,6 +20,7 @@
     transform: translateX(100%);
     opacity: 0;
   }
+
   to {
     transform: translateX(0);
     opacity: 1;
@@ -30,6 +32,7 @@
     transform: translateY(10px);
     opacity: 0;
   }
+
   to {
     transform: translateY(0);
     opacity: 1;
@@ -48,6 +51,260 @@
   animation: fade-in-up 0.2s ease-out;
 }
 
+/* Electric Blue + Milk White Design System with Google Sans (600), Nunito (800), JetBrains Mono (300) */
+body {
+  font-family: "Google Sans", "Nunito", sans-serif;
+  font-weight: 600;
+  background-color: #f2eee4;
+  color: #0f172a;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-family: "Google Sans", sans-serif;
+  font-weight: 600;
+}
+
+.font-subheading {
+  font-family: "Nunito", sans-serif;
+  font-weight: 800;
+}
+
+code,
+pre,
+textarea,
+.font-mono {
+  font-family: "JetBrains Mono", monospace !important;
+  font-weight: 300;
+}
+
+.squircle-card {
+  background: linear-gradient(155deg, rgba(251, 249, 244, 0.98) 0%, rgba(244, 239, 228, 0.96) 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.92);
+  box-shadow:
+    0 16px 36px -10px rgba(15, 35, 92, 0.12),
+    0 4px 12px -2px rgba(15, 35, 92, 0.05),
+    inset 0 2px 4px rgba(255, 255, 255, 0.96),
+    inset 0 -2px 6px rgba(1, 69, 242, 0.04);
+  backdrop-filter: blur(18px);
+}
+
+.squircle-pill {
+  background: linear-gradient(180deg, rgba(251, 249, 244, 0.98) 0%, rgba(244, 239, 228, 0.96) 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.95);
+  box-shadow:
+    0 12px 30px -6px rgba(15, 35, 92, 0.11),
+    0 2px 8px -2px rgba(15, 35, 92, 0.05),
+    inset 0 2px 3px rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(18px);
+}
+
+.mesh-gradient-cta {
+  background: linear-gradient(135deg, #2b6bff 0%, #0145f2 58%, #1547b8 100%);
+  box-shadow:
+    0 10px 24px -6px rgba(1, 69, 242, 0.45),
+    inset 0 1.5px 2px rgba(247, 244, 236, 0.55),
+    inset 0 -2px 4px rgba(12, 34, 110, 0.25);
+}
+
+.mesh-gradient-tile {
+  background: linear-gradient(150deg, #2264f6 0%, #0145f2 52%, #1548be 100%);
+  box-shadow:
+    0 12px 26px -6px rgba(1, 69, 242, 0.4),
+    inset 0 2px 3px rgba(247, 244, 236, 0.48);
+}
+
+.ceo-lumen-gradient {
+  background: linear-gradient(120deg,
+      #ff6e00 0%,
+      #f93e25 24%,
+
+
+      #ff5a5a 68%,
+      #f93e25 86%,
+      #ff6e00 100%);
+  box-shadow:
+    0 14px 32px -8px rgba(244, 92, 37, 0.69),
+    0 6px 18px -6px rgba(249, 97, 37, 0.28),
+    inset 0 2px 3px rgba(255, 255, 255, 0.55);
+}
+
+/* Liquid Water-Flow Glass Card in Electric Blue + Milk White Palette */
+@keyframes water-roam {
+  0% {
+    transform: rotate(0deg) scale(1.06);
+  }
+
+  50% {
+    transform: rotate(180deg) scale(1.1);
+  }
+
+  100% {
+    transform: rotate(360deg) scale(1.06);
+  }
+}
+
+@keyframes water-slide {
+  0% {
+    background-position: 0% 50%;
+  }
+
+  100% {
+    background-position: 200% 50%;
+  }
+}
+
+@keyframes slide-down-ease {
+  0% {
+    opacity: 0;
+    transform: translateY(-14px) scaleY(0.92);
+  }
+
+  100% {
+    opacity: 1;
+    transform: translateY(0) scaleY(1);
+  }
+}
+
+.liquid-water-shell {
+  position: relative;
+  overflow: hidden;
+  border-radius: 30px 24px 32px 26px;
+  padding: 3px;
+  box-shadow:
+    0 18px 40px -10px rgba(1, 69, 242, 0.48),
+    0 8px 22px -6px rgba(34, 100, 246, 0.34);
+}
+
+.liquid-water-shell::before {
+  content: '';
+  position: absolute;
+  inset: -70%;
+  background: conic-gradient(from 0deg,
+      #f7f4ec 0deg,
+      #60a5fa 68deg,
+      #0145f2 160deg,
+      #38bdf8 238deg,
+      #f7f4ec 305deg,
+      #0145f2 360deg);
+  animation: water-roam 2.6s linear infinite;
+  z-index: 0;
+}
+
+.liquid-glass-card {
+  position: relative;
+  z-index: 1;
+  border-radius: 27px 21px 29px 23px;
+  background:
+    radial-gradient(90% 80% at 14% 16%, rgba(247, 244, 236, 0.24) 0%, rgba(247, 244, 236, 0) 60%),
+    radial-gradient(85% 75% at 88% 20%, rgba(56, 189, 248, 0.34) 0%, rgba(56, 189, 248, 0) 64%),
+    radial-gradient(95% 85% at 52% 102%, rgba(1, 69, 242, 0.52) 0%, rgba(30, 96, 232, 0.2) 52%, rgba(9, 22, 62, 0) 80%),
+    rgba(10, 24, 68, 0.84);
+  backdrop-filter: blur(22px) saturate(150%);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  box-shadow:
+    inset 0 2px 4px rgba(247, 244, 236, 0.36),
+    inset 0 -3px 8px rgba(1, 69, 242, 0.28);
+}
+
+.liquid-progress-bar {
+  background: linear-gradient(90deg,
+      #f7f4ec 0%,
+      #60a5fa 32%,
+      #0145f2 64%,
+      #38bdf8 84%,
+      #f7f4ec 100%);
+  background-size: 200% 100%;
+  animation: water-slide 1.5s linear infinite;
+  box-shadow: 0 0 18px rgba(1, 69, 242, 0.56);
+}
+
+/* Completed Analytic Dark Card + Sliding Neon Green Drawer */
+.analytic-green-shell {
+  background: linear-gradient(180deg, #5cff3b 0%, #44eb28 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.75);
+  box-shadow:
+    0 18px 38px -10px rgba(74, 222, 38, 0.38),
+    inset 0 1px 2px rgba(255, 255, 255, 0.5);
+}
+
+.analytic-dark-card {
+  background:
+    radial-gradient(85% 70% at 68% 48%, rgba(88, 255, 59, 0.14) 0%, rgba(20, 22, 19, 0) 70%),
+    linear-gradient(160deg, #1b1c1a 0%, #111210 100%);
+  box-shadow:
+    0 10px 22px -6px rgba(0, 0, 0, 0.35),
+    inset 0 1px 1px rgba(255, 255, 255, 0.14);
+}
+
+/* Stopped Coworker Vibrant Red Shell + Dark Header Card */
+.stopped-red-shell {
+  background: linear-gradient(180deg, #ff2e4c 0%, #e11d48 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.72);
+  box-shadow:
+    0 18px 38px -10px rgba(239, 68, 68, 0.45),
+    inset 0 1px 2px rgba(255, 255, 255, 0.45);
+}
+
+.stopped-dark-card {
+  background:
+    radial-gradient(85% 70% at 68% 48%, rgba(255, 46, 76, 0.18) 0%, rgba(28, 16, 19, 0) 70%),
+    linear-gradient(160deg, #21181b 0%, #140f11 100%);
+  box-shadow:
+    0 10px 22px -6px rgba(0, 0, 0, 0.35),
+    inset 0 1px 1px rgba(255, 255, 255, 0.14);
+}
+
+.animate-slide-down-ease {
+  transform-origin: top center;
+  animation: slide-down-ease 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Hover-only scrollbars: completely hidden when idle, thin translucent pill thumb on hover */
+.hover-scrollbar,
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.hover-scrollbar::-webkit-scrollbar,
+.no-scrollbar::-webkit-scrollbar {
+  width: 0px;
+  height: 0px;
+}
+
+.hover-scrollbar:hover,
+.no-scrollbar:hover {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(15, 23, 42, 0.24) transparent;
+}
+
+.hover-scrollbar:hover::-webkit-scrollbar,
+.no-scrollbar:hover::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+.hover-scrollbar:hover::-webkit-scrollbar-track,
+.no-scrollbar:hover::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.hover-scrollbar:hover::-webkit-scrollbar-thumb,
+.no-scrollbar:hover::-webkit-scrollbar-thumb {
+  background: rgba(15, 23, 42, 0.24);
+  border-radius: 9999px;
+}
+
+.hover-scrollbar:hover::-webkit-scrollbar-thumb:hover,
+.no-scrollbar:hover::-webkit-scrollbar-thumb:hover {
+  background: rgba(15, 23, 42, 0.42);
+}
+
 
 /* Minimal CSS - only hide essential default UI */
 .excalidraw [data-testid="toolbar"] {
@@ -64,5 +321,5 @@
 }
 
 .excalidraw .sidebar-trigger {
-	display: none !important;
+  display: none !important;
 }

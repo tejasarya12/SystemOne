@@ -64,59 +64,59 @@ export const MeetingLaunchPrompt: React.FC<MeetingLaunchPromptProps> = ({
   const pct = Math.max(0, Math.min(100, (countdown / totalWindow) * 100));
 
   return (
-    <div className="fixed top-20 right-4 z-[110] w-96 rounded-2xl bg-slate-950/95 border border-cyan-500/70 p-4 shadow-[0_12px_40px_rgba(6,182,212,0.35)] backdrop-blur-xl text-white animate-fade-in-up">
+    <div className="fixed top-20 right-4 z-[110] w-96 rounded-[28px] squircle-card p-5 text-[#111827] animate-fade-in-up">
       <div className="flex items-start justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <div className="p-2 rounded-xl bg-cyan-500/20 text-cyan-400 border border-cyan-500/40">
+        <div className="flex items-center gap-2.5">
+          <div className="p-2.5 rounded-[14px] mesh-gradient-tile text-white">
             <Calendar className="w-4 h-4 animate-pulse" />
           </div>
           <div>
-            <h4 className="font-bold text-xs text-cyan-200">Upcoming Calendar Event (T-60s Notify)</h4>
-            <p className="text-[11px] text-slate-300 font-semibold truncate max-w-[230px]">
+            <h4 className="font-bold text-[10px] uppercase tracking-[0.06em] text-[#0145F2]">Upcoming Event • T-60s Notify</h4>
+            <p className="text-[13.5px] text-[#111827] font-bold tracking-[-0.02em] truncate max-w-[220px]">
               {event.title}
             </p>
           </div>
         </div>
         <button
           onClick={onDismiss}
-          className="text-slate-400 hover:text-white cursor-pointer"
+          className="p-1 rounded-full bg-[#F2F3F6] text-[#6B7280] hover:text-[#111827] cursor-pointer"
           title="Dismiss"
         >
           <X className="w-4 h-4" />
         </button>
       </div>
 
-      <p className="mt-2.5 text-xs text-slate-200 leading-relaxed">
-        Event <span className="font-semibold text-white">{event.title}</span> starts in{' '}
-        <span className="text-cyan-300 font-semibold">~{promptData.seconds_remaining}s</span>.
+      <p className="mt-3 text-xs text-[#6B7280] leading-relaxed">
+        Event <span className="font-bold text-[#111827]">{event.title}</span> starts in{' '}
+        <span className="text-[#0145F2] font-bold">~{promptData.seconds_remaining}s</span>.
         The link will open automatically 30s before start.
       </p>
 
-      <div className="mt-2 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-[10px] text-cyan-300 font-mono truncate">
+      <div className="mt-2.5 px-3 py-1.5 rounded-xl bg-[#F3F4F6] text-[10.5px] text-[#0145F2] font-mono truncate">
         {event.meet_url || 'https://meet.google.com/abc-defg-hij'}
       </div>
 
       {/* 30-second countdown to T-30s Auto-Open */}
-      <div className="mt-3">
-        <div className="flex items-center justify-between text-[10px] text-slate-400 font-mono mb-1">
+      <div className="mt-3.5">
+        <div className="flex items-center justify-between text-[10.5px] text-[#6B7280] font-medium mb-1.5">
           <span className="flex items-center gap-1">
-            <Clock className="w-3 h-3 text-cyan-400" />
+            <Clock className="w-3.5 h-3.5 text-[#0145F2]" />
             Auto-opening link at T-30s in:
           </span>
-          <span className="text-cyan-300 font-bold">{countdown}s</span>
+          <span className="text-[#111827] font-bold font-mono">{countdown}s</span>
         </div>
-        <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
+        <div className="w-full h-2 rounded-full bg-[#EAECEF] overflow-hidden">
           <div
-            className="h-full bg-gradient-to-r from-cyan-500 to-emerald-400 transition-all duration-1000 linear"
+            className="h-full mesh-gradient-cta transition-all duration-1000 linear"
             style={{ width: `${pct}%` }}
           />
         </div>
       </div>
 
-      <div className="flex items-center justify-end gap-2 mt-3.5">
+      <div className="flex items-center justify-end gap-2 mt-4">
         <button
           onClick={onDismiss}
-          className="px-3 py-1.5 rounded-lg text-xs text-slate-400 hover:text-white hover:bg-slate-900 transition-colors cursor-pointer"
+          className="px-4 py-1.5 rounded-full text-xs font-semibold text-[#6B7280] hover:text-[#111827] hover:bg-[#F2F3F6] transition-colors cursor-pointer"
         >
           Dismiss
         </button>
@@ -125,7 +125,7 @@ export const MeetingLaunchPrompt: React.FC<MeetingLaunchPromptProps> = ({
             autoOpenedRef.current = true;
             onConfirmOpen(event);
           }}
-          className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-xs font-semibold text-white shadow-md transition-all cursor-pointer"
+          className="flex items-center gap-1.5 px-4 py-2 rounded-full mesh-gradient-cta hover:opacity-95 text-xs font-bold text-white transition-all cursor-pointer"
         >
           <ExternalLink className="w-3.5 h-3.5" />
           <span>Open Link Now</span>

@@ -9,22 +9,43 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        inter: ['Inter', 'sans-serif'],
+        sans: [
+          '"Google Sans"',
+          '"Nunito"',
+          'sans-serif',
+        ],
+        inter: [
+          '"Google Sans"',
+          '"Nunito"',
+          'sans-serif',
+        ],
+        display: [
+          '"Google Sans"',
+          'sans-serif',
+        ],
+        subheading: [
+          '"Nunito"',
+          'sans-serif',
+        ],
+        mono: [
+          '"JetBrains Mono"',
+          'monospace',
+        ],
       },
       colors: {
         primary: {
-          50: '#faf5ff',
-          100: '#f3e8ff', 
-          200: '#e9d5ff',
-          300: '#d8b4fe',
-          400: '#c084fc',
-          500: '#a855f7',
-          600: '#9333ea',
-          DEFAULT: '#8b5cf6',
-          700: '#7c3aed',
-          800: '#6b21a8',
-          900: '#581c87',
-          950: '#3b0764',
+          50: '#eef4ff',
+          100: '#dce7ff',
+          200: '#c0d5ff',
+          300: '#94b8ff',
+          400: '#6092ff',
+          500: '#2563ff',
+          600: '#0145f2',
+          DEFAULT: '#0145f2',
+          700: '#1547b8',
+          800: '#143c96',
+          900: '#153478',
+          950: '#0d204a',
         },
         secondary: {
           50: '#f8fafc',

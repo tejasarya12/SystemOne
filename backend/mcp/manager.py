@@ -3,6 +3,8 @@ from typing import Dict, Any, List, Optional
 from .base import BaseMCPConnector
 from .google_calendar_mcp import GoogleCalendarMCPConnector
 from .filesystem_mcp import FileSystemMCPConnector
+from .web_search_mcp import WebSearchMCPConnector
+from .github_mcp import GitHubMCPConnector
 
 logger = logging.getLogger("sys1.mcp.manager")
 
@@ -17,6 +19,8 @@ class MCPManager:
         # Register default MCP servers
         self.register_connector(GoogleCalendarMCPConnector())
         self.register_connector(FileSystemMCPConnector())
+        self.register_connector(WebSearchMCPConnector())
+        self.register_connector(GitHubMCPConnector())
 
     def register_connector(self, connector: BaseMCPConnector):
         self.connectors[connector.name] = connector

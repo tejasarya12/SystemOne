@@ -11,40 +11,47 @@ interface StatusPillProps {
 export const StatusPill: React.FC<StatusPillProps> = ({ status }) => {
   if (!status || !status.message) return null;
 
-  const isRouting = status.stage === 'routing';
-  const isExecuting = status.stage === 'executing';
-  const isCompleted = status.stage === 'completed';
-  const isError = status.stage === 'error';
+  const isRed = status.pillColor === 'red' || status.stage === 'error';
+  const isRouting = !isRed && status.stage === 'routing';
+  const isExecuting = !isRed && status.stage === 'executing';
+  const isCompleted = !isRed && status.stage === 'completed';
 
   return (
     <div className="flex items-center justify-center pointer-events-none select-none">
       <div
-        className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-medium shadow-lg backdrop-blur-md transition-all duration-300 animate-fade-in-up border ${isRouting
-          ? 'bg-purple-950/80 border-purple-500/40 text-purple-200 ring-1 ring-purple-500/30'
-          : isExecuting
-            ? 'bg-amber-950/80 border-amber-500/40 text-amber-200 ring-1 ring-amber-500/30'
-            : isCompleted
-              ? 'bg-emerald-950/80 border-emerald-500/40 text-emerald-200 ring-1 ring-emerald-500/30'
-              : 'bg-rose-950/80 border-rose-500/40 text-rose-200 ring-1 ring-rose-500/30'
-          }`}
+        className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-xs font-semibold tracking-[-0.01em] transition-all duration-300 animate-fade-in-up ${
+          isRed
+            ? 'bg-gradient-to-r from-[#FF2E4C] via-[#F43F5E] to-[#E11D48] text-white border border-rose-300/60 shadow-[0_14px_30px_-6px_rgba(239,68,68,0.55)] ring-2 ring-rose-400/45'
+            : `squircle-pill ${
+                isRouting
+                  ? 'text-[#0145F2] ring-2 ring-[#0145F2]/25'
+                  : isExecuting
+                    ? 'text-[#0145F2] ring-2 ring-[#2B6BFF]/35'
+                    : isCompleted
+                      ? 'text-[#047857]'
+                      : 'text-[#BE123C] ring-2 ring-rose-400/30'
+              }`
+        }`}
       >
         {isRouting && (
-          <Sparkles className="w-3.5 h-3.5 text-purple-400 animate-pulse" />
+          <Sparkles className="w-3.5 h-3.5 text-[#0145F2] animate-pulse" />
         )}
         {isExecuting && (
-          <Cog className="w-3.5 h-3.5 text-amber-400 animate-spin" />
+          <Cog className="w-3.5 h-3.5 text-[#0145F2] animate-spin" />
         )}
         {isCompleted && (
-          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+          <CheckCircle2 className="w-3.5 h-3.5 text-[#10B981]" />
         )}
-        {isError && (
-          <AlertCircle className="w-3.5 h-3.5 text-rose-400" />
+        {isRed && (
+          <AlertCircle className="w-3.5 h-3.5 text-white shrink-0" />
         )}
 
-        <span className="tracking-wide">{status.message}</span>
+        <span className={isRed ? 'text-white font-bold drop-shadow-sm' : 'text-[#111827]'}>
+          {status.message}
+        </span>
 
-        {status.latencyMs !== undefined && (
-          <span className="ml-1 px-1.5 py-0.5 rounded-full bg-white/10 text-[10px] font-mono text-white/70">
+        {status.latencyMs !== undefined && !isRed && (
+          <span className="ml-1 px-2 py-0.5 rounded-full bg-[#F1F2F6] text-[10px] font-mono text-[#6B7280]">
             {status.latencyMs}ms
           </span>
         )}

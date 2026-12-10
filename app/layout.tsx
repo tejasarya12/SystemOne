@@ -20,7 +20,15 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en">
-      <body className="antialiased font-sans bg-slate-900 text-slate-100">
+      <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        <link
+          href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@600&family=JetBrains+Mono:wght@300&family=Nunito:wght@800&display=swap"
+          rel="stylesheet"
+        />
+      </head>
+      <body className="antialiased font-sans font-semibold bg-[#F2EEE4] text-[#0F172A]">
         {children}
       </body>
     </html>

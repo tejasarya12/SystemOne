@@ -181,8 +181,8 @@ class CalendarPlugin:
 
     def add_custom_event(self, event_data: Dict[str, Any]) -> Dict[str, Any]:
         idx = len(self.cached_events)
-        x_pos = 60 + idx * 330
-        y_pos = 785
+        x_pos = 60 + (idx % 3) * 330
+        y_pos = 760 + (idx // 3) * 190
 
         target_epoch = event_data.get("target_epoch")
         if not target_epoch:

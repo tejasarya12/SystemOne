@@ -19,103 +19,105 @@ export const KernelMonitor: React.FC<KernelMonitorProps> = ({ metrics, isConnect
     <div className="fixed top-4 right-4 z-50 select-none">
       <button
         onClick={() => setIsExpanded(!isExpanded)}
-        className="flex items-center gap-2.5 px-3 py-1.5 rounded-full bg-slate-950/85 hover:bg-slate-900/95 border border-slate-700/60 text-slate-200 text-xs font-mono shadow-xl backdrop-blur-md transition-all duration-200 hover:border-slate-500/80 group"
+        className="flex items-center gap-2.5 px-4 py-2 rounded-full squircle-pill text-[#111827] text-xs font-medium transition-all duration-200 hover:scale-[1.01] group cursor-pointer"
       >
         <div className="flex items-center gap-1.5">
-          <span className={`w-2 h-2 rounded-full ${isConnected ? 'bg-emerald-400 animate-pulse' : 'bg-rose-500'}`} />
-          <span className="font-semibold text-slate-100 tracking-tight">Mini OS Kernel</span>
+          <span className={`w-2 h-2 rounded-full ${isConnected ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'}`} />
+          <span className="font-bold text-[#111827] tracking-[-0.02em]">Mini OS Kernel</span>
         </div>
 
-        <span className="text-slate-600">|</span>
+        <span className="text-black/15">|</span>
 
-        <div className="flex items-center gap-1 text-slate-300">
-          <Cpu className="w-3.5 h-3.5 text-indigo-400" />
-          <span>CPU: {metrics.cpu.toFixed(0)}%</span>
+        <div className="flex items-center gap-1">
+          <Cpu className="w-3.5 h-3.5 text-[#0145F2]" />
+          <span className="font-bold text-[#0F172A]">{metrics.cpu.toFixed(0)}%</span>
+          <span className="text-[#475569] font-subheading">CPU</span>
         </div>
 
-        <span className="text-slate-600">|</span>
+        <span className="text-black/15">|</span>
 
-        <div className="flex items-center gap-1 text-slate-300">
-          <Layers className="w-3.5 h-3.5 text-cyan-400" />
-          <span>Tab Sem: <span className="text-cyan-300 font-semibold">{metrics.semaphore}</span></span>
+        <div className="flex items-center gap-1">
+          <Layers className="w-3.5 h-3.5 text-[#0EA5E9]" />
+          <span className="text-[#8E929B]">Tabs</span>
+          <span className="font-bold text-[#111827]">{metrics.semaphore}</span>
         </div>
 
-        <span className="text-slate-600">|</span>
+        <span className="text-black/15">|</span>
 
         <div className="flex items-center gap-1">
           {isMutexLocked ? (
-            <Lock className="w-3.5 h-3.5 text-amber-400" />
+            <Lock className="w-3.5 h-3.5 text-amber-500" />
           ) : (
-            <Unlock className="w-3.5 h-3.5 text-emerald-400" />
+            <Unlock className="w-3.5 h-3.5 text-emerald-500" />
           )}
-          <span className={isMutexLocked ? 'text-amber-400 font-bold' : 'text-emerald-400 font-medium'}>
-            Mutex: {metrics.mutex}
+          <span className={isMutexLocked ? 'text-amber-600 font-bold' : 'text-[#059669] font-semibold'}>
+            {metrics.mutex}
           </span>
         </div>
 
-        <span className="text-slate-600">|</span>
+        <span className="text-black/15">|</span>
 
-        <div className="text-slate-400">
-          <span>PIDs: {pidString}</span>
+        <div className="text-[#8E929B] font-mono text-[11px]">
+          PIDs <span className="text-[#111827] font-semibold">{pidString}</span>
         </div>
 
         {isExpanded ? (
-          <ChevronUp className="w-3.5 h-3.5 text-slate-400 group-hover:text-slate-200" />
+          <ChevronUp className="w-3.5 h-3.5 text-[#8E929B] group-hover:text-[#111827]" />
         ) : (
-          <ChevronDown className="w-3.5 h-3.5 text-slate-400 group-hover:text-slate-200" />
+          <ChevronDown className="w-3.5 h-3.5 text-[#8E929B] group-hover:text-[#111827]" />
         )}
       </button>
 
       {isExpanded && (
-        <div className="mt-2 w-80 rounded-2xl bg-slate-950/95 border border-slate-800 p-4 shadow-2xl backdrop-blur-xl text-xs font-mono text-slate-300 animate-fade-in-up">
-          <div className="flex items-center justify-between pb-2 mb-3 border-b border-slate-800">
-            <span className="font-semibold text-slate-100 flex items-center gap-1.5">
-              <Server className="w-3.5 h-3.5 text-purple-400" />
-              Hardware Governance Spec
+        <div className="mt-2.5 w-80 rounded-[26px] squircle-card p-4 text-xs text-[#6B7280] animate-fade-in-up">
+          <div className="flex items-center justify-between pb-2.5 mb-3 border-b border-black/[0.06]">
+            <span className="font-display font-semibold text-[#0F172A] tracking-[-0.02em] flex items-center gap-1.5">
+              <Server className="w-3.5 h-3.5 text-[#0145F2]" />
+              Hardware Governance
             </span>
-            <span className="px-1.5 py-0.5 rounded bg-purple-950/80 text-purple-300 border border-purple-800 text-[10px]">
+            <span className="px-2 py-0.5 rounded-full mesh-gradient-cta text-white text-[10px] font-semibold">
               OLLAMA 11434
             </span>
           </div>
 
           <div className="space-y-2.5">
             <div className="flex justify-between items-center">
-              <span className="text-slate-400">System-1 Router:</span>
-              <span className="text-purple-300 font-semibold">tev1:4b (sub-50ms)</span>
+              <span className="text-[#8E929B] font-medium">System-1 Router</span>
+              <span className="text-[#111827] font-bold">tev1:4b (sub-50ms)</span>
             </div>
 
             <div className="flex justify-between items-center">
-              <span className="text-slate-400">System-2 Generative:</span>
-              <span className="text-indigo-300 font-semibold">qwen2.5-coder:7b</span>
+              <span className="text-[#64748B] font-subheading">System-2 Generative</span>
+              <span className="text-[#0145F2] font-mono">qwen2.5-coder:7b</span>
             </div>
 
             <div className="flex justify-between items-center">
-              <span className="text-slate-400">RAM Footprint:</span>
-              <span className="text-emerald-400">~2.7 GB warm in RAM (Max: 2)</span>
+              <span className="text-[#8E929B] font-medium">RAM Footprint</span>
+              <span className="text-[#059669] font-semibold">~2.7 GB warm in RAM</span>
             </div>
 
             <div className="flex justify-between items-center">
-              <span className="text-slate-400">CPU Mutex Lock:</span>
-              <span className={isMutexLocked ? 'text-amber-400 font-bold' : 'text-emerald-400'}>
+              <span className="text-[#8E929B] font-medium">CPU Mutex Lock</span>
+              <span className={isMutexLocked ? 'text-amber-600 font-bold' : 'text-[#059669] font-semibold'}>
                 {metrics.mutex} {metrics.mutex_waiters > 0 && `(${metrics.mutex_waiters} waiting)`}
               </span>
             </div>
 
             <div className="flex justify-between items-center">
-              <span className="text-slate-400">Tab Semaphore:</span>
-              <span className="text-cyan-300 font-semibold">{metrics.semaphore} (LRU Eviction)</span>
+              <span className="text-[#8E929B] font-medium">Tab Semaphore</span>
+              <span className="text-[#111827] font-bold">{metrics.semaphore} (LRU Eviction)</span>
             </div>
 
             <div className="flex justify-between items-center">
-              <span className="text-slate-400">Sentinel Daemon:</span>
-              <span className="text-emerald-400 flex items-center gap-1">
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+              <span className="text-[#8E929B] font-medium">Sentinel Daemon</span>
+              <span className="text-[#059669] font-semibold flex items-center gap-1">
+                <ShieldCheck className="w-3.5 h-3.5 text-[#10B981]" />
                 Anti-Ostrich (&gt;3.0s)
               </span>
             </div>
 
-            <div className="pt-2 border-t border-slate-800/80 text-[10px] text-slate-400 leading-relaxed">
-              Target Hardware: Intel Core CPU, 8-16 GB RAM, zero GPU required. Multi-Model single-socket inference.
+            <div className="pt-2.5 border-t border-black/[0.06] text-[10.5px] text-[#8E929B] leading-relaxed">
+              Target Hardware: Intel Core CPU, 8-16 GB RAM, zero GPU required. Single-socket local inference.
             </div>
           </div>
         </div>
